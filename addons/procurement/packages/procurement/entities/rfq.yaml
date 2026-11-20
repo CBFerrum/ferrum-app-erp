@@ -52,7 +52,8 @@
     - {name: has_suppliers, check: "size(doc.suppliers) > 0", message: "Invite at least one supplier", on: submit}
   actions:
     - {name: send, label: Send to Suppliers, docstatus: [1], permission: submit,
-       confirm: "Email each supplier a link to submit their quotation?"}
+       confirm: "Email each supplier a link to submit their quotation?",
+       params: [{name: suppliers, type: list, of: link, to: Supplier, label: Suppliers, description: "Only these of the suppliers invited; all of them when empty"}]}
     - {name: make_supplier_quotation, label: Create Supplier Quotation, docstatus: [1], permission: read,
        params: [{name: supplier, label: Supplier, type: link, to: Supplier, required: true, description: "One of the suppliers this request invited"}],
        contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: SupplierQuotation}, id: {type: string, format: uuid, x-ferrum-link: SupplierQuotation}, number: {type: [string, "null"]}}}, completion: "A draft Supplier Quotation for the invited supplier, with the request's lines, exists, for a caller allowed to create one, committed with this receipt"}}

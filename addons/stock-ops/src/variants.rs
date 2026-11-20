@@ -321,7 +321,8 @@ impl DocHook for ItemHook {
         if options.is_empty() {
             return Err(Error::field("stk_attributes", "a template needs the attributes its variants differ in"));
         }
-        let chosen = params.get("attributes").and_then(Value::as_object);
+        let picked = chosen(params)?;
+        let chosen = picked.as_ref();
         let mut lists = Vec::new();
         for c in &options {
             let wanted = chosen.and_then(|m| m.get(&c.name).or_else(|| m.get(&c.attribute.to_string())));
@@ -461,12 +462,44 @@ impl DocHook for AttributeHook {
     }
 }
 
+/// The values chosen: `attributes` as rows `{attribute, value}`, one a value, grouped by attribute; or the older map
+/// attribute → values, which Commerce sends until it sends rows (then `attributes` is declared as rows and the map goes).
+/// `None` when none are chosen: every combination.
+fn chosen(params: &Value) -> Result<Option<serde_json::Map<String, Value>>> {
+    match params.get("attributes") {
+        Some(Value::Array(rows)) => {
+            let mut m = serde_json::Map::new();
+            for r in rows {
+                let (Some(a), Some(v)) = (r.get("attribute").and_then(Value::as_str), r.get("value").filter(|v| !v.is_null())) else {
+                    return Err(Error::field("attributes", "each row names an attribute and one of its values"));
+                };
+                if let Value::Array(l) = m.entry(a.to_string()).or_insert_with(|| Value::Array(Vec::new())) {
+                    l.push(v.clone());
+                }
+            }
+            Ok(Some(m))
+        }
+        Some(Value::Object(m)) => Ok(Some(m.clone())),
+        _ => Ok(None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn n(s: &str) -> Decimal {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn the_values_chosen_come_as_rows_or_as_the_older_map() {
+        let rows = json!({"attributes": [{"attribute": "Size", "value": "M"}, {"attribute": "Colour", "value": "Red"}, {"attribute": "Size", "value": "L"}]});
+        let map = json!({"attributes": {"Size": ["M", "L"], "Colour": ["Red"]}});
+        assert_eq!(chosen(&rows).unwrap(), chosen(&map).unwrap(), "one row a value, grouped by attribute");
+        assert_eq!(chosen(&rows).unwrap().unwrap()["Size"], json!(["M", "L"]));
+        assert_eq!(chosen(&json!({})).unwrap(), None, "none chosen: every combination");
+        assert!(chosen(&json!({"attributes": [{"attribute": "Size"}]})).is_err(), "a row without its value");
     }
 
     #[test]

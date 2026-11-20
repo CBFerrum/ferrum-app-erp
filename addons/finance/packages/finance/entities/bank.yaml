@@ -149,7 +149,10 @@
        read_only: true,
        params: [{name: window_days, type: int, label: Window (Days), description: "How far either side of the line's date to look; 30 when empty, at most 366"}],
        contract: {effect: query, returns: {type: object, properties: {unallocated_amount: {type: string}, suggestions: {type: array, items: {type: object}}}}, completion: "The vouchers that could settle what is left unallocated on this bank line are ranked, best first, and none is changed"}}
-    - {name: reconcile, label: Reconcile, docstatus: [1], permission: write, condition: "doc.unallocated_amount > 0.0"}
+    - {name: reconcile, label: Reconcile, docstatus: [1], permission: write, condition: "doc.unallocated_amount > 0.0",
+       params: [{name: vouchers, type: list, label: Vouchers, required: true, description: "The vouchers this line pays or receives",
+                 fields: [{name: payment_document, type: select, options: [PaymentEntry, JournalEntry], required: true, label: Voucher Type},
+                          {name: payment_entry, type: link, required: true, label: Voucher}, {name: allocated_amount, type: decimal, label: Amount}]}]}
     - {name: unreconcile, label: Undo Reconciliation, docstatus: [1], permission: write, condition: "doc.allocated_amount > 0.0",
        params: [{name: payment_entry, label: Voucher, description: "Only this voucher's allocation is undone; all of them when empty"}],
        contract: {effect: transactional_action, returns: {type: object, properties: {id: {type: string, format: uuid, x-ferrum-link: BankTransaction}, unallocated_amount: {type: string}, allocated_amount: {type: string}}}, completion: "The allocations of the line (or of the one voucher given) are taken off it and those vouchers are no longer marked cleared, committed with this receipt", compensate_with: reconcile}}

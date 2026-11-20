@@ -1,5 +1,5 @@
 package: procurement
-version: 0.1.0
+version: 0.1.1
 label: Procurement
 description: >-
   Material requests (purchase, transfer, issue, manufacture, customer provided) with ordered/received tracking and

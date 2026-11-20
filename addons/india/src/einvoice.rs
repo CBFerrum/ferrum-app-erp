@@ -777,6 +777,10 @@ impl DocHook for EInvoiceHook {
         let status = s(doc, "in_e_invoice_status").unwrap_or_default().to_string();
         let ewb = s(doc, "in_e_way_bill_status").unwrap_or_default().to_string();
         let number = s(doc, "number").unwrap_or("invoice").to_string();
+        // A provider's answer is one text of at most 64 KB, read only for the fields each action takes.
+        if params.get("response").and_then(Value::as_str).is_some_and(|t| t.len() > 64 * 1024) {
+            return Err(Error::field("response", "the answer is longer than 64 KB"));
+        }
         Ok(Some(match name {
             "e_invoice_json" => {
                 let payload = Self::sources(hc, doc).await?.e_invoice()?;

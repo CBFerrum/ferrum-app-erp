@@ -2,6 +2,15 @@
 
 ## ERP 0.41.1 and Finance 0.11.2: lines posted without a rate, from every caller, told and listed
 
+- Lists and rows as parameters are declared, so the gate refuses a row key or an item no declaration has before any
+  handler runs: `update_items` on sales and purchase orders (`items`: line changes; selling 0.2.3, buying 0.1.3),
+  Finance's `reconcile` (`vouchers`) and `change_plans` (`plans`), Procurement 0.2.3's `make_purchase_order`,
+  `make_rfq`, `make_work_order`, `make_stock_entry` (`items`: line ids) and `make_rfq`'s and `send`'s `suppliers`.
+- India 0.9.3: a provider's answer to `record_e_invoice`, `record_e_invoice_cancellation` and `record_e_way_bill` is
+  one `response` text (the JSON as it came, at most 64 KB), read for the fields each action takes; the e-way bill's
+  number may still be typed in instead.
+- Stock Operations 0.3.2: `make_variants` takes `attributes` as rows `{attribute, value}`, one a value, as well as the
+  older map attribute to values, which Commerce sends until it sends rows; `attributes` is declared as rows then.
 - Every posting straight to the ledger (`ledger::post`: another app's own postings, and `accounting.company.post_entry`)
   follows a journal entry's rule: a line given in the company's currency on an account kept in another takes that
   currency's amount at the day's rate, so the account's own balance moves and no caller changes; with no rate, or when

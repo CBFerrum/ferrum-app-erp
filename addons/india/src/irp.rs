@@ -515,7 +515,15 @@ impl IrpConnector {
             let irn = payload["Irn"].as_str().unwrap_or_default();
             match self.call(k, ctx, cfg, "GET", &format!("{BY_IRN}{irn}"), None).await? {
                 Answer::Data(d) if d["Status"] == "CNL" => {
-                    return Self::record(k, ctx, invoice, "record_e_invoice_cancellation", d, "record_e_invoice_cancellation_failure").await;
+                    return Self::record(
+                        k,
+                        ctx,
+                        invoice,
+                        "record_e_invoice_cancellation",
+                        json!({"response": d.to_string()}),
+                        "record_e_invoice_cancellation_failure",
+                    )
+                    .await;
                 }
                 Answer::Data(_) => {}
                 Answer::Refused { code, message, .. } => {
@@ -526,7 +534,10 @@ impl IrpConnector {
         }
         // From here this delivery acts: the claim is its own, or the IRP has said the e-invoice is still active.
         match self.call(k, ctx, cfg, "POST", CANCEL, Some(payload)).await? {
-            Answer::Data(d) => Self::record(k, ctx, invoice, "record_e_invoice_cancellation", d, "record_e_invoice_cancellation_failure").await,
+            Answer::Data(d) => {
+                Self::record(k, ctx, invoice, "record_e_invoice_cancellation", json!({"response": d.to_string()}), "record_e_invoice_cancellation_failure")
+                    .await
+            }
             Answer::Refused { code, message, .. } => Self::fail(k, ctx, invoice, "record_e_invoice_cancellation_failure", &format!("{code}: {message}")).await,
             Answer::Unsent(e) => failed_call(k, ev, "india.irp.cancel", true, e).await,
         }
@@ -547,14 +558,16 @@ impl IrpConnector {
         if !first_call(k, ev, "india.irp.e_way_bill").await? {
             let irn = payload["bill"]["Irn"].as_str().unwrap_or_default();
             match self.call(k, ctx, cfg, "GET", &format!("{EWB_BY_IRN}{irn}"), None).await? {
-                Answer::Data(d) => return Self::record(k, ctx, invoice, "record_e_way_bill", d, "record_e_way_bill_failure").await,
+                Answer::Data(d) => {
+                    return Self::record(k, ctx, invoice, "record_e_way_bill", json!({"response": d.to_string()}), "record_e_way_bill_failure").await;
+                }
                 Answer::Refused { .. } => {}
                 Answer::Unsent(e) => return Err(e),
             }
         }
         // From here this delivery acts: the claim is its own, or the IRP has no e-way bill for the IRN.
         match self.call(k, ctx, cfg, "POST", EWB, Some(&payload["bill"])).await? {
-            Answer::Data(d) => Self::record(k, ctx, invoice, "record_e_way_bill", d, "record_e_way_bill_failure").await,
+            Answer::Data(d) => Self::record(k, ctx, invoice, "record_e_way_bill", json!({"response": d.to_string()}), "record_e_way_bill_failure").await,
             Answer::Refused { code, message, .. } => Self::fail(k, ctx, invoice, "record_e_way_bill_failure", &format!("{code}: {message}")).await,
             Answer::Unsent(e) => failed_call(k, ev, "india.irp.e_way_bill", true, e).await,
         }
