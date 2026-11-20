@@ -1,5 +1,20 @@
 # Changelog
 
+## ERP 0.42.0: the financial report designer (accounting 0.4.2)
+
+- A Financial Report Layout is a record: rows take accounts by number range (numbers compared as numbers when both
+  are digits, 999 before 1000), root type, account type or group, or are headings, formulas over other rows
+  (`[R10] - [R20]`, parsed by the platform's formula parser, exact decimals) or the profit not yet closed to equity;
+  columns are periods, years to date and balances, each shifted back by periods or years, or formulas over other
+  columns. Saving refuses a bad or repeated code, a formula naming a code that is not there, a cycle, an Accounts row
+  with no criterion, a range that starts after its end, and more than 300 rows or 12 columns.
+- Run it as the built-in report Financial Statement (`report`: a layout's id or name, so a shipped dashboard keeps
+  working) or as the layout's operation `accounting.financial_report.run` (a query with a contract): either way only
+  someone who reads every journal entry of the company sees a figure. Amounts are exact text at the company
+  currency's precision; accounts with a balance that no row takes are listed in `meta.unplaced`; a division by zero
+  is empty. Two layouts are seeded: Income Statement by Type and Balance Sheet by Type. A country's or a standard's
+  layout is a seed of its add-on, never code.
+
 ## ERP 0.41.1 and Finance 0.11.2: lines posted without a rate, from every caller, told and listed
 
 - Lists and rows as parameters are declared, so the gate refuses a row key or an item no declaration has before any

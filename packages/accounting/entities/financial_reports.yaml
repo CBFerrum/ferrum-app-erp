@@ -1,0 +1,70 @@
+# The financial report designer (src/financial_report.rs): a statement laid out as data. Rows take accounts by number
+# range, root type, account type or group, or are headings, formulas over other rows, or the profit not yet closed to
+# equity; columns are periods, years to date, balances (each shifted back by periods or years) and formulas over other
+# columns. A country's or a standard's layout is a record (a seed of its add-on), never code. Run as the built-in
+# report `financial_statement` or the action below: either way the caller must read every journal entry.
+- name: FinancialReportRow
+  label: Row
+  kind: child
+  fields:
+    - {name: code, type: data, required: true, max_length: 20, in_list: true, description: "What formulas name it by: R10"}
+    - {name: label, type: data, required: true, max_length: 140, in_list: true}
+    - {name: kind, type: select, options: [Accounts, Heading, Formula, Unclosed Profit], default: Accounts, required: true, in_list: true}
+    - {name: accounts_from, type: data, max_length: 40, visible_if: "doc.kind == 'Accounts'", description: "Account number, inclusive: 4000"}
+    - {name: accounts_to, type: data, max_length: 40, visible_if: "doc.kind == 'Accounts'", description: "Account number, inclusive: 4999"}
+    - {name: root_type, type: select, options: [Asset, Liability, Equity, Income, Expense], visible_if: "doc.kind == 'Accounts'"}
+    - {name: account_type, type: data, max_length: 60, visible_if: "doc.kind == 'Accounts'", description: "One of Account's account types"}
+    - {name: parent_account, type: link, to: Account, link_filters: {is_group: true}, visible_if: "doc.kind == 'Accounts'", description: "Every account under this group"}
+    - {name: formula, type: data, max_length: 500, visible_if: "doc.kind == 'Formula'", description: "[R10] - [R20]"}
+    - {name: sign, type: select, options: [Natural, Reversed], default: Natural}
+    - {name: show_accounts, type: check, visible_if: "doc.kind == 'Accounts'", description: "List each account beneath the row"}
+    - {name: bold, type: check}
+    - {name: indent, type: int, default: 0, min: 0, max: 4}
+    - {name: hidden, type: check, description: "Worked out for formulas, not shown"}
+
+- name: FinancialReportColumn
+  label: Column
+  kind: child
+  fields:
+    - {name: code, type: data, required: true, max_length: 20, in_list: true, description: "What formulas name it by: C1"}
+    - {name: label, type: data, required: true, max_length: 80, in_list: true}
+    - {name: kind, type: select, options: [Period, Year To Date, Balance, Formula], default: Period, required: true, in_list: true}
+    - {name: offset_periods, type: int, default: 0, min: -12, max: 0, visible_if: "doc.kind != 'Formula'", description: "-1: the period before"}
+    - {name: offset_years, type: int, default: 0, min: -5, max: 0, visible_if: "doc.kind != 'Formula'", description: "-1: the same period a year before"}
+    - {name: exclude_closing, type: check, default: true, visible_if: "doc.kind == 'Period' || doc.kind == 'Year To Date'", description: "Leave out year-end closing entries"}
+    - {name: formula, type: data, max_length: 500, visible_if: "doc.kind == 'Formula'", description: "[C1] - [C2], [C1] / [C2] * 100"}
+    - {name: hidden, type: check}
+
+- name: FinancialReport
+  label: Financial Report Layout
+  label_plural: Financial Report Layouts
+  kind: master
+  module: accounting
+  title_field: report_name
+  description: A statement drawn from the books by rows of accounts, headings and formulas, and columns of periods, balances and comparisons.
+  fields:
+    - {name: report_name, type: data, required: true, unique: true, in_list: true, max_length: 140}
+    - {name: description, type: text}
+    - {name: company, type: link, to: Company, in_list: true, in_filter: true, description: "Empty: any company whose chart the rows fit"}
+    - {name: rows, type: table, of: FinancialReportRow, required: true}
+    - {name: columns, type: table, of: FinancialReportColumn, required: true}
+    - {name: show_zero_rows, type: check}
+  actions:
+    - name: run
+      label: Run
+      permission: read
+      read_only: true
+      params:
+        - {name: company, label: Company, type: link, to: Company, description: "The layout's company when it has one, else the caller's default"}
+        - {name: from_date, label: From, type: date, description: "Empty: the start of the fiscal year of the to date"}
+        - {name: to_date, label: To, type: date, description: "Empty: today"}
+        - {name: finance_book, label: Finance Book, type: link, to: FinanceBook, description: "Empty: the common books. A book: the common entries and that book's own"}
+        - {name: cost_center, label: Cost Center, type: link, to: CostCenter}
+        - {name: project, label: Project, type: link, to: Project}
+        - {name: dimension, label: Dimension, type: data, description: "An accounting dimension's code to narrow to, with its value"}
+        - {name: dimension_value, label: Dimension Value, type: data}
+      contract:
+        effect: query
+        returns: {type: object, properties: {columns: {type: array}, rows: {type: array}, meta: {type: object}}}
+        completion: "The statement as the caller may read the books: refused, never a figure, unless they read every journal entry of the company; amounts are exact text at the company currency's precision, in meta.currency, and meta.unplaced names accounts with a balance that no row takes"
+  list: {columns: [report_name, company], sort: report_name asc}

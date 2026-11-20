@@ -7,7 +7,7 @@
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-0.41.1-2f5bea?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.42.0-2f5bea?style=flat-square)](CHANGELOG.md)
 [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue?style=flat-square)](LICENSE)
 [![Ferrum platform](https://img.shields.io/badge/runs%20on-Ferrum-2f5bea?style=flat-square)](https://github.com/CBFerrum/Ferrum)
 ![Rust](https://img.shields.io/badge/Rust-server-b7410e?style=flat-square&logo=rust)
@@ -56,7 +56,7 @@ and it is the engine Ferrum's Point of Sale, Commerce, Assets, HR, CRM and Field
 
 | | |
 |---|---|
-| 📦 **Version** | `0.41.1`; each add-on carries its own version, given in [Features](#-features) |
+| 📦 **Version** | `0.42.0`; each add-on carries its own version, given in [Features](#-features) |
 | 🖥️ **Kind** | Own interface at `/erp/` (home, accountant's screens and eight desks); every other record in Ferrum's records frame; two portal pages |
 | 🧱 **What it adds** | 5 packages (accounting, selling, buying, inventory, manufacturing) with 40 entities and 37 line tables, 10 roles, 22 reports, 9 print layouts, 5 document templates, 7 menus and 2 events |
 | ➕ **Add-ons** | 7 for operations and finance (60 more entities, 23 more reports) and 27 country add-ons, all in this repository |
@@ -861,7 +861,7 @@ leaders a mid-sized company usually looks at, and the best-known open-source opt
 | Revenue recognition by performance obligation (IFRS 15) | 🟡 ³ | ✅ | ✅ | 🟡 | ❌ | ❌ |
 | Subscriptions billed by period, with MRR | ✅ | 🟡 | ✅ | 🟡 | ✅ | ✅ |
 | Budgets checked against actuals and commitments | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Financial report designer | ❌ | ✅ | ✅ | ✅ | ✅ | 🟡 |
+| Financial report designer | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Fixed assets and depreciation | ✅ ⁴ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Quotations in the same app | ✅ ⁵ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Credit limits with hold and release | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -911,7 +911,7 @@ app. ¹⁰ Monthly, by three classical methods (moving average, exponential smoo
 ### 🚧 Where the leaders are still ahead
 
 - 🏦 Bank feeds.
-- 📑 A financial report designer, country charts of accounts, SAF-T, national Intrastat and DATEV files.
+- 📑 Country charts of accounts, SAF-T, national Intrastat and DATEV files.
 - 📥 Receiving supplier e-invoices; Saudi Arabia's ZATCA and Mexico's CFDI e-invoices.
 - 🛒 Standard costing; demand forecasts beyond three classical monthly methods.
 - 🌍 The number of countries localised, and partner ecosystems around each product.
@@ -923,6 +923,9 @@ app. ¹⁰ Monthly, by three classical methods (moving average, exponential smoo
 
 ### ✅ Recently shipped
 
+- [x] **0.42.0** A financial report designer: layouts are records of rows (account ranges compared as numbers, root
+  and account types, groups, formulas, the profit not yet closed) and columns (periods, years to date, balances, each
+  shifted back, and formulas), run as the Financial Statement report or a layout's Run operation; accounting 0.4.2.
 - [x] **0.41.1** Every posting straight to the ledger converts a company-currency line on an account kept in another
   currency at the day's rate, or tells the accounts managers; Finance 0.11.2 lists the lines left without a rate.
 - [x] **0.41.0** Journal lines in a bank account's own currency, a line that balances the entry, and settling a party
@@ -970,7 +973,7 @@ app. ¹⁰ Monthly, by three classical methods (moving average, exponential smoo
 ### 🔭 Later
 
 **Finance**
-- [ ] A financial report designer for statutory layouts and ratios.
+- [ ] Statutory layouts (Schedule III, UK formats) as seeds of the country add-ons, on the report designer.
 - [ ] Country charts of accounts to pick at set-up: templates, and the statutory charts of France, Spain, Portugal and Romania, ship (docs/charts.md); Belgium, Germany, Mexico and China wait for a source that can be read and used.
 - [ ] Cost allocations by percent or driver, and intercompany journal entries.
 - [ ] Locks per sub-ledger, a close checklist and an adjustment period.

@@ -157,6 +157,13 @@ const DEFS: &[Def] = &[
         entity: "PurchaseInvoice",
         params: &["company", "from_date", "to_date", "supplier"],
     },
+    Def {
+        name: "financial_statement",
+        label: "Financial Statement",
+        module: "accounting",
+        entity: "JournalEntry",
+        params: &["report", "company", "from_date", "to_date", "finance_book", "cost_center", "project", "dimension", "dimension_value"],
+    },
 ];
 
 /// The parameters that are not the framework's standard ones.
@@ -179,6 +186,8 @@ fn param(name: &str) -> Value {
         "currency" => json!({"name": name, "label": "Currency", "type": "link", "to": "Currency", "description": "The party's own currency when empty"}),
         "consolidated" => json!({"name": name, "label": "Consolidated", "type": "check",
             "description": "The company and every company under it, in its currency, with their business with each other taken out"}),
+        "report" => json!({"name": name, "label": "Layout", "type": "link", "to": "FinancialReport", "required": true,
+            "description": "A layout's id or its name"}),
         "finance_book" => {
             json!({"name": name, "label": "Finance Book", "type": "link", "to": "FinanceBook", "description": "Empty: the common books. A book: the common entries and that book's own"})
         }
@@ -244,6 +253,7 @@ impl ReportSource for ErpReports {
             "stored_value_liability" => stored_value_liability(&mut tx, ctx, &co, &p).await?,
             "stored_value_statement" => stored_value_statement(&mut tx, ctx, &co, &p).await?,
             "stored_value_movement" => stored_value_movement(&mut tx, ctx, &co, &p).await?,
+            "financial_statement" => crate::financial_report::statement(k, &mut tx, ctx, &co, &p).await?,
             _ => return Err(Error::NotFound(format!("report {name}"))),
         };
         tx.rollback().await?;
@@ -266,22 +276,22 @@ impl ReportSource for ErpReports {
 // ───────────────────────────── accounts ─────────────────────────────
 
 #[derive(sqlx::FromRow, Clone)]
-struct Acc {
-    id: Uuid,
-    parent_account: Option<Uuid>,
+pub(crate) struct Acc {
+    pub(crate) id: Uuid,
+    pub(crate) parent_account: Option<Uuid>,
     account_name: String,
-    account_number: Option<String>,
-    is_group: Option<bool>,
-    root_type: String,
-    account_type: Option<String>,
+    pub(crate) account_number: Option<String>,
+    pub(crate) is_group: Option<bool>,
+    pub(crate) root_type: String,
+    pub(crate) account_type: Option<String>,
     cash_flow_section: Option<String>,
 }
 
-fn natural(root: &str, debit_minus_credit: Decimal) -> Decimal {
+pub(crate) fn natural(root: &str, debit_minus_credit: Decimal) -> Decimal {
     if matches!(root, "Asset" | "Expense") { debit_minus_credit } else { -debit_minus_credit }
 }
 
-fn label(a: &Acc) -> String {
+pub(crate) fn label(a: &Acc) -> String {
     label_of(a.account_number.as_deref(), &a.account_name)
 }
 
@@ -292,7 +302,7 @@ fn label_of(number: Option<&str>, name: &str) -> String {
     }
 }
 
-async fn accounts(tx: &mut Tx, ctx: &Ctx, co: &ReportCompany) -> Result<Vec<Acc>> {
+pub(crate) async fn accounts(tx: &mut Tx, ctx: &Ctx, co: &ReportCompany) -> Result<Vec<Acc>> {
     Ok(sqlx::query_as::<_, Acc>(
         "select id, parent_account, account_name, account_number, is_group, root_type, account_type, cash_flow_section from e_account \
          where tenant_id = $1 and company = $2 order by account_number nulls last, account_name",
@@ -307,7 +317,7 @@ async fn accounts(tx: &mut Tx, ctx: &Ctx, co: &ReportCompany) -> Result<Vec<Acc>
 /// below it), a project and one value of any other accounting dimension (`dims @> {code: value}`,
 /// served by the index `journal_line_dims`).
 #[derive(Default, Clone)]
-struct Dims {
+pub(crate) struct Dims {
     cost_centers: Option<Vec<Uuid>>,
     project: Option<Uuid>,
     dims: Option<Value>,
@@ -328,7 +338,7 @@ fn dims_sql(n: usize) -> String {
     )
 }
 
-async fn dims(tx: &mut Tx, ctx: &Ctx, p: &Params<'_>) -> Result<Dims> {
+pub(crate) async fn dims(tx: &mut Tx, ctx: &Ctx, p: &Params<'_>) -> Result<Dims> {
     let mut d = cost_center_and_project(tx, ctx, p.uuid("cost_center")?, p.uuid("project")?).await?;
     match crate::dimensions::filter(p.str("dimension"), p.str("dimension_value"))? {
         crate::dimensions::Filter::None => {}
@@ -423,7 +433,7 @@ pub const CLOSING_SOURCES: &[&str] = &["PeriodClosingVoucher"];
 
 /// Account balances over a period, leaving out entries from the `skip` source entities and lines
 /// outside the dimensions.
-async fn balances_where(
+pub(crate) async fn balances_where(
     tx: &mut Tx,
     ctx: &Ctx,
     co: &ReportCompany,

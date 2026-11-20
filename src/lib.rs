@@ -22,6 +22,7 @@ pub mod credit;
 pub mod deferred;
 pub mod dimensions;
 pub mod drop_ship;
+pub mod financial_report;
 pub mod flow;
 pub mod forecast;
 pub mod instruments;
@@ -96,6 +97,7 @@ pub fn register(h: &mut HookRegistry) {
             .register("PaymentInstrument", Arc::new(instruments::InstrumentHook))
             .register("BadDebtWriteOff", Arc::new(bad_debt::WriteOffHook))
             .register("JournalTemplate", Arc::new(journal_template::TemplateHook))
+            .register("FinancialReport", Arc::new(financial_report::FinancialReportHook))
             .register("TaxReturn", Arc::new(tax_return::ReturnHook))
             .register("OpeningInvoice", Arc::new(opening::OpeningInvoiceHook))
             .register("AccountingDimension", Arc::new(dimensions::DimensionHook))

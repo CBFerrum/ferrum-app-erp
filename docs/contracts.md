@@ -178,3 +178,16 @@ PINs by one person, further tries are refused for that time.
 
 Not in it: closing periods, reports, set-up, the trade documents' own hooks and everything under
 `addons/`. They are ERP's, and apps reach them through documents and reports.
+
+## Financial statements from a layout
+
+`accounting.financial_report.run` (a query; `id` is a Financial Report Layout) answers the statement the layout
+describes, `{columns, rows, meta: {layout, from_date, to_date, unplaced, unplaced_count, company, currency}}`, with the
+parameters `company?` (the layout's, else the caller's default), `from_date?`, `to_date?`, `finance_book?`,
+`cost_center?`, `project?`, `dimension?`, `dimension_value?`. It is the built-in report `financial_statement` (whose
+`report` parameter takes a layout's id or name) run as the caller: it is refused, never a figure, unless the caller
+reads every journal entry of the company (a company scope is enough). Another app showing it to a person calls it with
+`Kernel::invoke` under that person's context, never with `call_tx`. Each row is `{account, <column code>: amount,
+_indent, _bold}`; an account listed beneath its row adds `account_id` and `_drill` (the general ledger over the first
+column's span). Amounts are exact text at the currency's precision; an empty value (a division by zero) is null.
+`tests/financial_report_it.rs` runs it.
