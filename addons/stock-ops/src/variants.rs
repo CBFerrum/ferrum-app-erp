@@ -285,7 +285,7 @@ impl DocHook for ItemHook {
     }
 
     /// Creates the variants that do not exist yet: every combination, or the values chosen in
-    /// `{"attributes": {"<attribute name>": ["value", ...]}}`. Calling it again creates nothing new.
+    /// `{"attributes": [{"attribute": "<attribute name>", "value": "<value>"}, ...]}`. Calling it again creates nothing new.
     /// Changes to a template reach its variants where they still had the template's old value.
     async fn after_save(&self, hc: &mut HookCtx<'_>, doc: &Doc, old: Option<&Doc>) -> Result<()> {
         let (Some(old), Some(tid)) = (old, id(doc, "id")) else { return Ok(()) };
@@ -462,12 +462,12 @@ impl DocHook for AttributeHook {
     }
 }
 
-/// The values chosen: `attributes` as rows `{attribute, value}`, one a value, grouped by attribute; or the older map
-/// attribute → values, which Commerce sends until it sends rows (then `attributes` is declared as rows and the map goes).
-/// `None` when none are chosen: every combination.
+/// The values chosen: `attributes` as rows `{attribute, value}`, one a value, grouped by attribute (declared as rows, so
+/// the gate refuses any other shape first). An attribute no row names takes all its values. `None` when none are
+/// chosen: every combination.
 fn chosen(params: &Value) -> Result<Option<serde_json::Map<String, Value>>> {
     match params.get("attributes") {
-        Some(Value::Array(rows)) => {
+        Some(Value::Array(rows)) if !rows.is_empty() => {
             let mut m = serde_json::Map::new();
             for r in rows {
                 let (Some(a), Some(v)) = (r.get("attribute").and_then(Value::as_str), r.get("value").filter(|v| !v.is_null())) else {
@@ -479,8 +479,8 @@ fn chosen(params: &Value) -> Result<Option<serde_json::Map<String, Value>>> {
             }
             Ok(Some(m))
         }
-        Some(Value::Object(m)) => Ok(Some(m.clone())),
-        _ => Ok(None),
+        None | Some(Value::Null) | Some(Value::Array(_)) => Ok(None),
+        Some(_) => Err(Error::field("attributes", "give rows of {attribute, value}")),
     }
 }
 
@@ -493,11 +493,11 @@ mod tests {
     }
 
     #[test]
-    fn the_values_chosen_come_as_rows_or_as_the_older_map() {
+    fn the_values_chosen_come_as_rows() {
         let rows = json!({"attributes": [{"attribute": "Size", "value": "M"}, {"attribute": "Colour", "value": "Red"}, {"attribute": "Size", "value": "L"}]});
-        let map = json!({"attributes": {"Size": ["M", "L"], "Colour": ["Red"]}});
-        assert_eq!(chosen(&rows).unwrap(), chosen(&map).unwrap(), "one row a value, grouped by attribute");
-        assert_eq!(chosen(&rows).unwrap().unwrap()["Size"], json!(["M", "L"]));
+        let grouped = chosen(&rows).unwrap().unwrap();
+        assert_eq!((grouped["Size"].clone(), grouped["Colour"].clone()), (json!(["M", "L"]), json!(["Red"])), "one row a value, grouped by attribute");
+        assert!(chosen(&json!({"attributes": {"Size": ["M", "L"]}})).is_err(), "the older map is no longer taken");
         assert_eq!(chosen(&json!({})).unwrap(), None, "none chosen: every combination");
         assert!(chosen(&json!({"attributes": [{"attribute": "Size"}]})).is_err(), "a row without its value");
     }

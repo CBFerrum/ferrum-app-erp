@@ -1,5 +1,5 @@
 package: stock_ops
-version: 0.1.0
+version: 0.1.1
 label: Stock Operations
 description: Stock reconciliation, landed costs, pick lists, packing, quality inspection, item variants and product bundles
 depends: [inventory, selling, buying, accounting]
@@ -14,7 +14,11 @@ overlays:
       - {op: add_field, field: {name: stk_inspection_required_before_purchase, type: check, label: Inspection Required Before Purchase}}
       - {op: add_field, field: {name: stk_inspection_required_before_delivery, type: check, label: Inspection Required Before Delivery}}
       - {op: add_field, field: {name: stk_quality_inspection_template, type: link, to: QualityInspectionTemplate, label: Quality Inspection Template}}
-      - {op: add_action, action: {name: make_variants, label: Create Variants, permission: create, condition: "doc.stk_has_variants"}}
+      - {op: add_action, action: {name: make_variants, label: Create Variants, permission: create, condition: "doc.stk_has_variants",
+           params: [{name: attributes, label: Values, type: list, max_items: 500, description: "Only these values, one row each; an attribute no row names takes all its values; empty: every combination",
+                     fields: [{name: attribute, label: Attribute, type: data, required: true}, {name: value, label: Value, type: data, required: true}]}],
+           contract: {effect: transactional_action, returns: {type: object, properties: {created: {type: array, items: {type: object}}, existing: {type: array, items: {type: object}}}},
+             completion: "Every variant of the template for the values chosen exists once (those already there are listed in existing, none made twice), committed with this receipt"}}}
   - entity: SalesOrder
     ops:
       - {op: add_action, action: {name: make_pick_list, label: Create Pick List, docstatus: [1], permission: read, condition: "doc.per_delivered < 100.0 && doc.status != 'Closed'",

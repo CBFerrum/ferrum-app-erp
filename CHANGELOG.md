@@ -23,6 +23,9 @@
   caller's record on the document as `reference_entity`, `reference_id` (indexed) and `reference_label`.
 - The assistant's guide for ERP suggests recording a sale and reviewing last month's books, the two prompts the
   platform's MCP server carried for ERP until it served each app's guide as a resource and a prompt (A4-P8).
+- Stock Operations 0.3.3 (package 0.1.1): `make_variants` declares `attributes` as rows `{attribute, value}` (one a
+  value; an attribute no row names takes all its values), which Commerce now sends; the older map is refused at the
+  gate. The action has its contract.
 - Procurement 0.2.4 (package 0.1.2): `make_purchase_order`'s `items` (the lines, by id) is declared with `ask: false`
   (Ferrum's declared-but-not-asked parameter): the gate checks its shape, agents and the API may give it, and the record
   page still asks for the supplier alone.
