@@ -44,6 +44,9 @@
     - {name: transfer_of, type: link, to: StockEntry, read_only: true, no_copy: true, label: Receives Transfer}
     - {name: transit_status, type: select, options: [In Transit, Partly Received, Received], read_only: true, no_copy: true, in_list: true, in_filter: true}
     - {name: items, type: table, of: StockEntryItem, required: true}
+    - {name: reference_entity, type: data, max_length: 80, read_only: true, no_copy: true, label: For (App Record), description: "The entity of another app's record this was made for"}
+    - {name: reference_id, type: data, max_length: 36, read_only: true, no_copy: true, index: true, label: For (Record Id)}
+    - {name: reference_label, type: data, max_length: 140, read_only: true, no_copy: true, label: For}
     - {name: total_amount, type: currency, read_only: true, in_list: true}
     - {name: tax_registrations, type: json, read_only: true, no_copy: true, label: Tax Registrations,
        description: "The company's tax registrations (label and value), as the countries' add-ons say, kept as the draft was last saved"}
@@ -53,4 +56,10 @@
   actions:
     - {name: receive_transfer, label: Receive, docstatus: [1], permission: read, condition: "doc.through_transit && doc.transit_status != 'Received'",
        contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: StockEntry}, id: {type: string, format: uuid, x-ferrum-link: StockEntry}, number: {type: [string, "null"]}}}, completion: "A draft Stock Entry receiving what is still in transit of this transfer, from the transit warehouse into the target warehouses, exists for a caller allowed to create one; no stock moves until it is submitted, committed with this receipt"}}
+    - {name: issue_stock, label: Issue Stock for a Record, permission: create, collection: true, hidden: true,
+       params: [{name: company, label: Company, type: link, to: Company, required: true}, {name: warehouse, label: From Warehouse, type: link, to: Warehouse, required: true},
+                {name: posting_date, label: Posting Date, type: date}, {name: reference, label: For, type: row, required: true, fields: [{name: entity, label: Entity, type: data, required: true}, {name: id, label: Record Id, type: data, required: true}, {name: label, label: Label, type: data}]},
+                {name: lines, label: Lines, type: list, required: true, max_items: 500, fields: [{name: item, label: Item, type: link, to: Item, required: true}, {name: qty, label: Quantity, type: decimal, required: true}, {name: uom, label: Unit, type: link, to: Uom}, {name: batch, label: Batch, type: data}, {name: serial, label: Serial Numbers, type: data}]}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {id: {type: string, format: uuid, x-ferrum-link: StockEntry}, name: {type: [string, "null"]}, value: {type: object, properties: {amount: {type: [string, number, "null"]}, currency: {type: string}}}}},
+                  completion: "A Material Issue of the lines from the warehouse, made and submitted for the record named in reference by the person it is for (their rights to make and submit a stock entry), valued and posted by the stock entry's own path, exists once per effect key, committed with this receipt"}}
   list: {columns: [number, purpose, posting_date, total_amount, transit_status], sort: posting_date desc}

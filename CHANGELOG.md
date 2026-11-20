@@ -14,6 +14,12 @@
   currency's precision; accounts with a balance that no row takes are listed in `meta.unplaced`; a division by zero
   is empty. Two layouts are seeded: Income Statement by Type and Balance Sheet by Type. A country's or a standard's
   layout is a seed of its add-on, never code.
+- Two operations for another app's record, so no app writes ERP's records or compiles against ERP (Field Service
+  first): `inventory.stock_entry.issue_stock` (inventory 0.1.2) makes and submits a Material Issue of the lines from a
+  warehouse, and `selling.sales_invoice.draft_invoice` (selling 0.2.4) drafts a Sales Invoice of the lines; each acts
+  for the person (their rights to make and submit decide, also in an app's call), through the documents' own paths
+  (valuation, posting, the period's lock, the negative-stock rule; prices and taxes), once per key, and keeps the
+  caller's record on the document as `reference_entity`, `reference_id` (indexed) and `reference_label`.
 - The assistant's guide for ERP suggests recording a sale and reviewing last month's books, the two prompts the
   platform's MCP server carried for ERP until it served each app's guide as a resource and a prompt (A4-P8).
 - Procurement 0.2.4 (package 0.1.2): `make_purchase_order`'s `items` (the lines, by id) is declared with `ask: false`

@@ -191,3 +191,17 @@ reads every journal entry of the company (a company scope is enough). Another ap
 _indent, _bold}`; an account listed beneath its row adds `account_id` and `_drill` (the general ledger over the first
 column's span). Amounts are exact text at the currency's precision; an empty value (a division by zero) is null.
 `tests/financial_report_it.rs` runs it.
+
+## Stock and invoices for another app's record
+
+Collection operations (bound to no record; an app calls them through `uses` and `Kernel::call_tx` with a key of its
+own, which its record's id makes unique):
+
+| Operation | Input (`params`) | Answer |
+|---|---|---|
+| `inventory.stock_entry.issue_stock` (inventory ^0.1) | `company`, `warehouse`, `posting_date?` (today), `reference: {entity, id, label?}`, `lines: [{item, qty, uom?, batch?, serial?}]` (1 to 500, `qty` above zero) | `{id, name, value: {amount, currency}}`: the submitted Material Issue |
+| `selling.sales_invoice.draft_invoice` (selling ^0.2) | `company`, `customer`, `currency?`, `due_date?`, `tax_template?`, `reference`, `lines: [{item?, description, qty, rate}]` (`rate` at least zero; a line with an item is priced as a person's would be) | `{id, name, total: {amount, currency}}`: the draft |
+
+Each acts for the person the call is for: what they may not do (make or submit a stock entry, read the customer) is
+refused, and so is what the documents refuse (a closed period, stock below zero where the company does not allow it).
+`tests/ops_fs_it.rs` calls both as an app does.

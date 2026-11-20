@@ -414,6 +414,9 @@
     - {name: price_list, type: link, to: PriceList}
     - {name: tax_template, type: link, to: TaxTemplate, link_filters: {company: {from: company}}}
     - {name: items, type: table, of: SalesInvoiceItem, required: true}
+    - {name: reference_entity, type: data, max_length: 80, read_only: true, no_copy: true, label: For (App Record), description: "The entity of another app's record this was made for"}
+    - {name: reference_id, type: data, max_length: 36, read_only: true, no_copy: true, index: true, label: For (Record Id)}
+    - {name: reference_label, type: data, max_length: 140, read_only: true, no_copy: true, label: For}
     - {name: taxes, type: table, of: TaxRow}
     - {name: tax_breakdown, type: table, of: TaxBreakdown, read_only: true, label: Tax Breakdown}
     - {name: withholding_category, type: link, to: WithholdingCategory, label: Withholding Category, description: "Over every line's own: empty, each line takes its item's, else the customer's"}
@@ -465,6 +468,12 @@
     - {name: debit_note_needs_source, check: "!doc.is_debit_note || (doc.debit_note_against != null && !doc.is_return)", on: submit,
        message: "A debit note names the invoice it charges more on, and is not a credit note"}
   actions:
+    - {name: draft_invoice, label: Draft an Invoice for a Record, permission: create, collection: true, hidden: true,
+       params: [{name: company, label: Company, type: link, to: Company, required: true}, {name: customer, label: Customer, type: link, to: Customer, required: true},
+                {name: currency, label: Currency, type: link, to: Currency}, {name: due_date, label: Due Date, type: date}, {name: tax_template, label: Taxes, type: link, to: TaxTemplate},
+                {name: reference, label: For, type: row, required: true, fields: [{name: entity, label: Entity, type: data, required: true}, {name: id, label: Record Id, type: data, required: true}, {name: label, label: Label, type: data}]}, {name: lines, label: Lines, type: list, required: true, max_items: 500, fields: [{name: item, label: Item, type: link, to: Item}, {name: description, label: Description, type: text, required: true}, {name: qty, label: Quantity, type: decimal, required: true}, {name: rate, label: Rate, type: decimal, required: true}]}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {id: {type: string, format: uuid, x-ferrum-link: SalesInvoice}, name: {type: [string, "null"]}, total: {type: object, properties: {amount: {type: [string, number, "null"]}, currency: {type: [string, "null"]}}}}},
+                  completion: "A draft Sales Invoice of the lines for the customer, made for the record named in reference by the person it is for (their right to make one), priced and taxed by the invoice's own calculation, exists once per effect key, committed with this receipt; it is submitted by a person or a later call"}}
     - {name: make_payment, label: Record Payment, docstatus: [1], permission: read, condition: "doc.outstanding_amount > 0.0",
        contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: PaymentEntry}, id: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, number: {type: [string, "null"]}}}, completion: "A draft Payment Entry for the invoice's outstanding amount exists, allocated to it, for a caller allowed to create one; nothing is posted until it is submitted, committed with this receipt"}}
     - {name: make_refund, label: Refund, docstatus: [1], permission: read, condition: "doc.is_return && doc.outstanding_amount < 0.0",
