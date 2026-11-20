@@ -15,8 +15,9 @@
   is empty. Two layouts are seeded: Income Statement by Type and Balance Sheet by Type. A country's or a standard's
   layout is a seed of its add-on, never code.
 - Two operations for another app's record, so no app writes ERP's records or compiles against ERP (Field Service
-  first): `inventory.stock_entry.issue_stock` (inventory 0.1.2) makes and submits a Material Issue of the lines from a
-  warehouse, and `selling.sales_invoice.draft_invoice` (selling 0.2.4) drafts a Sales Invoice of the lines; each acts
+  first), each on the company: `inventory.company.issue_stock` (inventory 0.1.2) makes and submits a Material Issue of
+  the lines from a warehouse, `inventory.company.cancel_issue` cancels one, `inventory.company.stock_available` reads
+  what is in a warehouse (no cost), and `selling.company.draft_invoice` (selling 0.2.4) drafts a Sales Invoice; each acts
   for the person (their rights to make and submit decide, also in an app's call), through the documents' own paths
   (valuation, posting, the period's lock, the negative-stock rule; prices and taxes), once per key, and keeps the
   caller's record on the document as `reference_entity`, `reference_id` (indexed) and `reference_label`.

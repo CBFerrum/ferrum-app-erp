@@ -194,14 +194,16 @@ column's span). Amounts are exact text at the currency's precision; an empty val
 
 ## Stock and invoices for another app's record
 
-Collection operations (bound to no record; an app calls them through `uses` and `Kernel::call_tx` with a key of its
-own, which its record's id makes unique):
+Actions on the company (`id` is the company's), which an app calls through `uses` and `Kernel::call_tx` with a key of
+its own (its record's id makes it unique):
 
 | Operation | Input (`params`) | Answer |
 |---|---|---|
-| `inventory.stock_entry.issue_stock` (inventory ^0.1) | `company`, `warehouse`, `posting_date?` (today), `reference: {entity, id, label?}`, `lines: [{item, qty, uom?, batch?, serial?}]` (1 to 500, `qty` above zero) | `{id, name, value: {amount, currency}}`: the submitted Material Issue |
-| `selling.sales_invoice.draft_invoice` (selling ^0.2) | `company`, `customer`, `currency?`, `due_date?`, `tax_template?`, `reference`, `lines: [{item?, description, qty, rate}]` (`rate` at least zero; a line with an item is priced as a person's would be) | `{id, name, total: {amount, currency}}`: the draft |
+| `inventory.company.issue_stock` (inventory ^0.1) | `warehouse`, `posting_date?` (today), `reference: {entity, id, label?}`, `lines: [{item, qty, uom?, batch?, serial?}]` (1 to 500, `qty` above zero) | `{id, name, value: {amount, currency}}`: the submitted Material Issue |
+| `inventory.company.cancel_issue` (inventory ^0.1) | `entry` (an issue it made) | `{id, name, status}`; again on a cancelled one, the same |
+| `inventory.company.stock_available` (inventory ^0.1, a query) | `lines: [{item, warehouse}]` | `{lines: [{item, warehouse, qty, uom}]}`, no cost |
+| `selling.company.draft_invoice` (selling ^0.2) | `customer`, `currency?`, `due_date?`, `tax_template?`, `reference`, `lines: [{item?, description, qty, rate}]` (`rate` at least zero; a line with an item is priced as a person's would be) | `{id, name, total: {amount, currency}}`: the draft |
 
-Each acts for the person the call is for: what they may not do (make or submit a stock entry, read the customer) is
-refused, and so is what the documents refuse (a closed period, stock below zero where the company does not allow it).
-`tests/ops_fs_it.rs` calls both as an app does.
+Each acts for the person the call is for: what they may not do (make, submit or cancel a stock entry, read stock or
+the customer) is refused, and so is what the documents refuse (a closed period, stock below zero where the company
+does not allow it). `tests/ops_fs_it.rs` calls them as an app does.

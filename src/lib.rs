@@ -112,7 +112,7 @@ pub fn register(h: &mut HookRegistry) {
     h.scoped(&only("inventory"), |h| {
         h.register("StockEntry", Arc::new(series::SeriesHook))
             .register("StockEntry", Arc::new(stock_entry::StockEntryHook))
-            .register("StockEntry", Arc::new(offered::StockOps))
+            .register("Company", Arc::new(offered::StockOps))
             .register("CarrierConnection", Arc::new(shipping::CarrierHook))
             .register("CarrierTemplate", Arc::new(shipping::TemplateHook))
             .register("CarrierShipment", Arc::new(shipping::ShipmentHook))
@@ -130,7 +130,7 @@ pub fn register(h: &mut HookRegistry) {
             .register("Company", Arc::new(promotion::PriceLinesHook))
             .register("Company", Arc::new(reservation::AvailabilityHook))
             .register("Company", Arc::new(offered::PartyOps))
-            .register("SalesInvoice", Arc::new(offered::InvoiceOps));
+            .register("Company", Arc::new(offered::InvoiceOps));
     });
     for (side, package, agreement, order, shipment, invoice) in [
         (Side::Selling, "selling", "SalesAgreement", "SalesOrder", "DeliveryNote", "SalesInvoice"),

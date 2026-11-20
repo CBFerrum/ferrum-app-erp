@@ -1,5 +1,5 @@
-//! Stock issued and an invoice drafted for another app's record (erp-ops-fs: `inventory.stock_entry.issue_stock`,
-//! `selling.sales_invoice.draft_invoice`), called the way an app calls them (`Kernel::call_tx` with the vault handle
+//! Stock issued and an invoice drafted for another app's record (erp-ops-fs: `inventory.company.issue_stock`, `cancel_issue`,
+//! `stock_available`, `selling.company.draft_invoice`), called the way an app calls them (`Kernel::call_tx` with the vault handle
 //! its registration took, in its own transaction) against a real PostgreSQL (`FERRUM_ERP_OPS_FS_TEST_DATABASE_URL`,
 //! reset first). Each acts for the person: their rights decide. An issue moves stock and posts once under one key, and
 //! is refused without the right, in a closed period and below zero stock; a drafted invoice totals what the same lines
@@ -22,8 +22,10 @@ version: 0.1.0
 label: Caller
 depends: [inventory, selling]
 uses:
-  - {capability: inventory.stock_entry.issue_stock, version: '^0.1'}
-  - {capability: selling.sales_invoice.draft_invoice, version: '^0.2'}
+  - {capability: inventory.company.issue_stock, version: '^0.1'}
+  - {capability: inventory.company.cancel_issue, version: '^0.1'}
+  - {capability: inventory.company.stock_available, version: '^0.1'}
+  - {capability: selling.company.draft_invoice, version: '^0.2'}
 "#;
 const JOB: &str = r#"
 - name: CallerJob
@@ -155,8 +157,8 @@ async fn scenario() {
     let job = uid(&k.insert(&admin, "CallerJob", obj(json!({"title": "Job 1"}))).await.unwrap()["id"]);
     let issue = |qty: &str, key: &str| {
         Invocation::new(
-            "inventory.stock_entry.issue_stock",
-            json!({"params": {"company": cid, "warehouse": stores, "reference": {"entity": "CallerJob", "id": job, "label": "Job 1"},
+            "inventory.company.issue_stock",
+            json!({"id": cid, "params": {"warehouse": stores, "reference": {"entity": "CallerJob", "id": job, "label": "Job 1"},
                    "lines": [{"item": filter, "qty": qty}]}}),
         )
         .key(key)
@@ -214,13 +216,59 @@ async fn scenario() {
         tx.commit().await.unwrap();
     }
 
+    // ── what is in the warehouse, without its cost; refused to someone who may not read stock ──
+    let available = |who: &Ctx| {
+        let inv = Invocation::new("inventory.company.stock_available", json!({"id": cid, "params": {"lines": [{"item": filter, "warehouse": stores}]}}));
+        let (k, vault, who) = (k.clone(), vault.clone(), who.clone());
+        async move { call(&k, &vault, &who, inv).await }
+    };
+    let seen = available(&admin).await.expect("read");
+    assert_eq!(seen.result["lines"][0]["qty"], json!("7"), "{:?}", seen.result);
+    assert!(!seen.result.to_string().contains("valuation") && seen.result["lines"][0].get("value").is_none(), "no cost: {:?}", seen.result);
+    assert!(available(&seller).await.is_err(), "a seller who may not read stock entries reads no stock");
+
+    // ── a cancel puts the stock back once, and a closed period refuses it ──
+    let cancel = |entry: Uuid, key: &str| Invocation::new("inventory.company.cancel_issue", json!({"id": cid, "params": {"entry": entry}})).key(key);
+    {
+        let mut tx = k.db.tenant_tx(tenant).await.unwrap();
+        sqlx::query(
+            "update accounting_period set status = 'closed' where tenant_id = $1 and company_id = $2 and current_date between period_start and period_end",
+        )
+        .bind(tenant)
+        .bind(cid)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let e = call(&k, &vault, &admin, cancel(entry, "job-1-cancel-closed")).await.unwrap_err();
+    assert!(says(&e, "closed"), "{e:?}");
+    {
+        let mut tx = k.db.tenant_tx(tenant).await.unwrap();
+        sqlx::query("update accounting_period set status = 'open' where tenant_id = $1 and company_id = $2")
+            .bind(tenant)
+            .bind(cid)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let undone = call(&k, &vault, &admin, cancel(entry, "job-1-cancel")).await.expect("cancelled");
+    assert_eq!(undone.result["status"], json!("Cancelled"));
+    assert_eq!(held().await, n("10"), "the three are back");
+    let twice = call(&k, &vault, &admin, cancel(entry, "job-1-cancel-again")).await.expect("asked again under another key");
+    assert_eq!(twice.result["status"], json!("Cancelled"));
+    assert_eq!(held().await, n("10"), "and only once");
+    let e = call(&k, &vault, &admin, cancel(uid(&receipt["id"]), "job-1-cancel-receipt")).await.unwrap_err();
+    assert!(says(&e, "entry"), "only an issue made for a record: {e:?}");
+
     // ── a drafted invoice totals what the same lines entered by hand total ──
     let globex = uid(&k.insert(&admin, "Customer", obj(json!({"customer_name": "Globex"}))).await.unwrap()["id"]);
     let lines = json!([{"description": "Two hours on site", "qty": "2", "rate": "45.50"}, {"description": "Call-out", "qty": "1", "rate": "20"}]);
     let draft = |key: &str| {
         Invocation::new(
-            "selling.sales_invoice.draft_invoice",
-            json!({"params": {"company": cid, "customer": globex, "reference": {"entity": "CallerJob", "id": job, "label": "Job 1"}, "lines": lines}}),
+            "selling.company.draft_invoice",
+            json!({"id": cid, "params": {"customer": globex, "reference": {"entity": "CallerJob", "id": job, "label": "Job 1"}, "lines": lines}}),
         )
         .key(key)
     };
