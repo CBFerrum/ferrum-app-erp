@@ -14,6 +14,9 @@
   currency's precision; accounts with a balance that no row takes are listed in `meta.unplaced`; a division by zero
   is empty. Two layouts are seeded: Income Statement by Type and Balance Sheet by Type. A country's or a standard's
   layout is a seed of its add-on, never code.
+- Procurement 0.2.4 (package 0.1.2): `make_purchase_order`'s `items` (the lines, by id) is declared with `ask: false`
+  (Ferrum's declared-but-not-asked parameter): the gate checks its shape, agents and the API may give it, and the record
+  page still asks for the supplier alone.
 
 ## ERP 0.41.1 and Finance 0.11.2: lines posted without a rate, from every caller, told and listed
 

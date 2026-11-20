@@ -50,7 +50,8 @@ async fn scenario() {
             json!({"vouchers": [{"payment_document": "JournalEntry", "payment_entry": some, "reference": "x"}]}),
         ),
         ("Subscription", "change_plans", json!({"plans": [{"plan": some, "qty": "1"}]}), json!({"plans": [{"plan": some, "qty": "1", "id": some}]})),
-        // make_purchase_order's `items` waits for the lead: procurement_it asserts its page asks for the supplier alone.
+        // Declared `ask: false`: checked at the gate like any other, never asked by the record page (procurement_it).
+        ("MaterialRequest", "make_purchase_order", json!({"items": [some]}), json!({"items": [{"line": some}]})),
         ("MaterialRequest", "make_rfq", json!({"items": [some], "suppliers": [some]}), json!({"suppliers": ["not an id"]})),
         ("MaterialRequest", "make_work_order", json!({"items": [some]}), json!({"items": [7]})),
         ("MaterialRequest", "make_stock_entry", json!({"items": [some]}), json!({"items": "all"})),
