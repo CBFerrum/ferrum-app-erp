@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use chrono::{Duration, NaiveDate, Utc};
 use ferrum_app_erp::providers::Provider;
 use ferrum_app_erp::submission::{Channel, enqueue, failed_call, first_call, never_sent, record_while};
+use ferrum_kernel::capability::Invocation;
 use ferrum_kernel::layout::esc;
 use ferrum_kernel::outbox::Event;
 use ferrum_kernel::{Ctx, Doc, DocHook, Error, EventSink, HookCtx, Kernel, Result, Site, SiteRequest, SiteResponse, Tx};
@@ -257,6 +258,23 @@ impl DocHook for VatReturnHook {
     async fn before_cancel(&self, _hc: &mut HookCtx<'_>, doc: &Doc) -> Result<()> {
         FILING.refuse_cancel(doc)
     }
+
+    /// `record_client`: the filing browser's details, kept for the fraud prevention headers the filing sends.
+    async fn action(&self, hc: &mut HookCtx<'_>, name: &str, doc: &Doc, params: &Value) -> Result<Option<Value>> {
+        if name != "record_client" {
+            return Ok(None);
+        }
+        let rid = id(doc, "id").ok_or_else(|| Error::internal("a return without its id"))?;
+        let mut client = server_client(hc.ctx);
+        for key in ["js_user_agent", "screens", "window_size", "timezone", "device_id", "multi_factor", "public_port", "user_agent", "public_ip"] {
+            if let Some(v) = params.get(key).and_then(Value::as_str).filter(|v| !v.trim().is_empty()) {
+                client[key] = json!(v);
+            }
+        }
+        let Value::Object(patch) = json!({"client_data": client}) else { return Err(Error::internal("client")) };
+        hc.kernel.set_values_tx(&sys(hc.ctx), hc.tx, "GbVatReturn", rid, patch).await?;
+        Ok(Some(json!({"recorded": true})))
+    }
 }
 
 // ───────────────────────────── connecting ─────────────────────────────
@@ -369,23 +387,18 @@ impl Site for HmrcSite {
                 Ok(html(200, "Connected to HMRC", "Ferrum can now file this company's VAT returns. You can close this window."))
             }
             ("POST", ["returns", rid, "file"]) => {
-                // Filing from the browser: its details for HMRC's fraud prevention headers.
+                // Filing from the browser: its details for HMRC's fraud prevention headers (what this server saw of
+                // it beside what it says of itself), then the return's submit, both operations of the gate.
                 let rid: Uuid = rid.parse().map_err(|_| Error::NotFound("VAT return".into()))?;
-                let sent: Value = serde_json::from_slice(&req.body).unwrap_or(json!({}));
-                let header = |k: &str| req.headers.get(k).and_then(Value::as_str).map(str::to_string);
-                let mut client = server_client(&user);
-                for key in ["js_user_agent", "screens", "window_size", "timezone", "device_id", "multi_factor", "public_port"] {
-                    if let Some(v) = sent.get(key).and_then(Value::as_str).filter(|v| !v.trim().is_empty()) {
-                        client[key] = json!(v);
-                    }
+                let mut sent: Value = serde_json::from_slice(&req.body).unwrap_or(json!({}));
+                if !sent.is_object() {
+                    sent = json!({});
                 }
-                client["user_agent"] = json!(header("user-agent"));
-                client["public_ip"] = json!(req.client_ip);
-                let Value::Object(patch) = json!({"client_data": client}) else { return Err(Error::internal("client")) };
-                let mut tx = k.db.tenant_tx(req.tenant).await?;
-                k.set_values_tx(&sys(&user), &mut tx, "GbVatReturn", rid, patch).await?;
-                tx.commit().await?;
-                let filed = k.submit(&user, "GbVatReturn", rid, None).await?;
+                sent["user_agent"] = json!(req.headers.get("user-agent").and_then(Value::as_str).unwrap_or_default());
+                sent["public_ip"] = json!(req.client_ip);
+                let call = |op: &str, params: Value| Invocation::new(format!("gb.gb_vat_return.{op}"), json!({"id": rid, "params": params}));
+                k.invoke(&user, call("record_client", sent)).await?;
+                let filed = k.invoke(&user, call("submit", json!({}))).await?.result;
                 Ok(SiteResponse::json(200, &json!({"status": filed.get("hmrc_status")})))
             }
             _ => Err(Error::NotFound(format!("gb {}", req.path))),

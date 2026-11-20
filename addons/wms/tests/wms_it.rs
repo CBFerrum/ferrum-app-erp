@@ -481,6 +481,19 @@ async fn scenario() {
         .api_as(&operator, "POST", "/positions/move", json!({"warehouse": wh, "item": nut, "from_bin": "DOCK", "to_bin": "A-02", "qty": 3, "reason": " "}))
         .await;
     assert!(no_reason.is_err(), "a move with no task says why");
+    // The screen's route is the gate's operation: an agent runs the same one, with the same rights (erp-routes).
+    let by_hand = |who: &Ctx, from: &str, to: &str| {
+        let inv = ferrum_kernel::capability::Invocation::new(
+            "wms.storage_bin.move_stock",
+            json!({"params": {"warehouse": wh, "item": nut, "from_bin": from, "to_bin": to, "qty": "1", "reason": "an agent tidying"}}),
+        );
+        let (k, who) = (k.clone(), who.clone());
+        async move { k.invoke(&who, inv).await }
+    };
+    assert!(by_hand(&viewer, "DOCK", "A-02").await.is_err(), "a viewer moves nothing, by the screen or by the operation");
+    let moved = by_hand(&operator, "DOCK", "A-02").await.expect("an operator's agent moves stock by the operation");
+    assert_eq!(moved.result, json!({"moved": true}));
+    by_hand(&operator, "A-02", "DOCK").await.expect("and back, leaving the rest of the walk as it was");
 
     // ───── picking, and a short pick ─────
     let picks: Vec<Value> = t.tasks().await.into_iter().filter(|x| x["kind"] == json!("Pick")).collect();

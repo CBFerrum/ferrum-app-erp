@@ -30,6 +30,19 @@
     - {name: counted_by, type: data, read_only: true, no_copy: true}
     - {name: approved_by, type: data, read_only: true, no_copy: true}
     - {name: reason, type: data, description: "Why stock is being adjusted, for the books"}
+  actions:
+    - {name: start_count, label: Start, permission: read,
+       params: [],
+       contract: {effect: transactional_action, returns: {type: object}, completion: "The count starts: its lines are frozen from the positions. Warehouse Operator or Manager"}}
+    - {name: enter_count, label: Enter a Count, permission: read,
+       params: [{name: line, label: Line, type: data, required: true, description: "The count line's id"}, {name: qty, label: Counted, type: decimal, required: true}, {name: recount, label: Recount, type: check, description: "The second count of a difference"}],
+       contract: {effect: transactional_action, returns: {type: object}, completion: "A line's count is entered. Warehouse Operator or Manager"}}
+    - {name: finish_count, label: Finish, permission: read,
+       params: [],
+       contract: {effect: transactional_action, returns: {type: object}, completion: "Counting is finished and its differences listed for approval. Warehouse Operator or Manager"}}
+    - {name: approve_count, label: Approve, permission: read,
+       params: [],
+       contract: {effect: transactional_action, returns: {type: object}, completion: "The differences are approved and stock is adjusted once. Warehouse Manager"}}
   list: {columns: [reference, warehouse, zone, blind, status], sort: reference desc}
 
 - name: StorageContract
@@ -46,4 +59,8 @@
     - {name: rate_per_bin_day, type: currency, required: true, min: "0", in_list: true, label: Rate per Bin per Day}
     - {name: rate_per_unit_moved, type: currency, default: 0, min: "0", in_list: true, label: Rate per Unit Handled}
     - {name: active, type: check, default: true}
+  actions:
+    - {name: bill, label: Bill Storage, permission: create, collection: true,
+       params: [{name: customer, label: Customer, type: link, to: Customer, required: true}, {name: from, label: From, type: date, required: true}, {name: to, label: To, type: date, required: true}],
+       contract: {effect: transactional_action, returns: {type: object}, completion: "A customer's storage and handling over the period is billed once by its storage contract. Warehouse Manager"}}
   list: {columns: [customer, rate_per_bin_day, rate_per_unit_moved, active], sort: customer asc}

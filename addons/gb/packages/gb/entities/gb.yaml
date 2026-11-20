@@ -35,4 +35,11 @@
   rules:
     - {name: period_order, check: "doc.to_date >= doc.from_date", message: "The period ends before it starts"}
     - {name: declared, check: "doc.finalised", message: "Confirm HMRC's declaration before filing", on: submit}
+  actions:
+    - {name: record_client, label: Record the Filing Browser, permission: write, docstatus: [0], hidden: true,
+       params: [{name: js_user_agent, label: Browser, ask: false}, {name: screens, label: Screens, ask: false}, {name: window_size, label: Window Size, ask: false},
+                {name: timezone, label: Time Zone, ask: false}, {name: device_id, label: Device Id, ask: false}, {name: multi_factor, label: Second Factor, ask: false},
+                {name: public_port, label: Public Port, ask: false}, {name: user_agent, label: User Agent, ask: false}, {name: public_ip, label: Public Address, ask: false}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {recorded: {type: boolean}}},
+                  completion: "The details of what is filing the return are kept on the draft for HMRC's fraud prevention headers (with the caller's own user and device), committed with this receipt; filing is the return's submit"}}
   list: {columns: [period_key, from_date, to_date, box5, hmrc_status], sort: to_date desc}

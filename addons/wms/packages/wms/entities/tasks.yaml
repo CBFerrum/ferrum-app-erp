@@ -33,6 +33,19 @@
     - {name: production_run, type: data, read_only: true, no_copy: true, label: For Production Run, description: "Stock on its way to the line for this run"}
     - {name: evidence_source, type: select, options: [Scan, Station, Manual, Recovery], read_only: true, no_copy: true, in_filter: true, label: Confirmed By, description: "Manual means a manager said so with no scan of the load"}
     - {name: evidence, type: json, read_only: true, no_copy: true, description: "What established that the right thing reached the right place"}
+  actions:
+    - {name: release, label: Release, permission: read,
+       params: [{name: robot, label: Robot, type: link, to: Device, description: "Empty: a person does it"}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {released: {type: boolean}, command: {type: [string, "null"]}, repeated: {type: boolean}}}, completion: "The task is released to a person or a robot once; releasing it again repeats nothing. Warehouse Manager"}}
+    - {name: confirm, label: Confirm, permission: read,
+       params: [{name: to_scan, label: Bin Scanned at the Destination, required: true}, {name: from_scan, label: Bin Scanned at the Source}, {name: unit_scan, label: Handling Unit Scanned}, {name: item_scan, label: Item Scanned}, {name: lot_scan, label: Lot Scanned}, {name: serial_scan, label: Serial Scanned}, {name: manual, label: Done by Hand Because, description: "A manager's: confirmed without the scans"}, {name: qty, label: Quantity Moved, type: decimal, description: "Less than the task leaves it short, with its reason"}, {name: reason, label: Reason}, {name: scan_id, label: Scan Id, type: data, description: "A repeated scan of this id does nothing"}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {done: {type: boolean}, refused: {type: string}}}, completion: "The task is done (or short, with its reason) and its stock moved, once per scan id; a wrong scan is recorded and answered in refused. Warehouse Operator or Manager"}}
+    - {name: cancel_task, label: Cancel Task, permission: read,
+       params: [{name: reason, label: Reason}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {status: {type: string}}}, completion: "The task is cancelled and what it held is free again. Warehouse Manager"}}
+    - {name: recover, label: Recover, permission: read,
+       params: [{name: found_bin, label: Found In Bin, required: true}, {name: qty, label: Quantity, type: decimal, required: true}, {name: note, label: Note, required: true}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {recovered: {type: boolean}}}, completion: "Stock a short task missed is found and put back where it was found. Warehouse Manager"}}
   list: {columns: [summary, kind, status, from_bin, to_bin, qty], sort: priority desc}
 
 - name: PickWaveOrder

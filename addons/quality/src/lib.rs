@@ -27,6 +27,9 @@ pub fn register(h: &mut HookRegistry) {
         h.register(entity, Arc::new(HoldGate(entity)));
     }
     h.register("QualityHold", Arc::new(HoldHook));
+    for entity in ["QualityHold", "Nonconformance", "Capa"] {
+        h.register(entity, Arc::new(Decisions));
+    }
     h.add_site("quality", Arc::new(QualitySite));
 }
 
@@ -151,12 +154,6 @@ pub async fn release(k: &Kernel, ctx: &Ctx, tx: &mut Tx, hold: Uuid, note: &str)
 }
 
 #[derive(Deserialize)]
-struct Note {
-    #[serde(default)]
-    note: String,
-}
-
-#[derive(Deserialize)]
 struct Disposition {
     disposition: String,
     #[serde(default)]
@@ -202,7 +199,8 @@ async fn verify_capa(k: &Kernel, ctx: &Ctx, tx: &mut Tx, capa: Uuid, note: &str)
 }
 
 /// Endpoints under `/api/app/quality/`: `POST /holds/{id}/release`, `/ncr/{id}/disposition` and
-/// `/capa/{id}/verify`.
+/// `/capa/{id}/verify`, each the operation of the gate an agent runs (`Decisions`), under the request's
+/// `Idempotency-Key` when it has one.
 struct QualitySite;
 
 #[async_trait]
@@ -211,20 +209,45 @@ impl Site for QualitySite {
         let Some(ctx) = req.user.clone() else { return Err(Error::Unauthorized("sign in required".into())) };
         let path = req.path.trim_matches('/').to_string();
         let segments: Vec<&str> = path.split('/').collect();
-        let body = |req: &SiteRequest| serde_json::from_slice::<Value>(&req.body).unwrap_or(Value::Null);
-        let note: String = serde_json::from_value::<Note>(body(&req)).map(|n| n.note).unwrap_or_default();
-        let mut tx = k.db.tenant_tx(ctx.tenant).await?;
-        let uuid = |s: &str| s.parse::<Uuid>().map_err(|_| Error::NotFound("record".into()));
-        match (req.method.as_str(), segments.as_slice()) {
-            ("POST", ["holds", id, "release"]) => release(k, &ctx, &mut tx, uuid(id)?, &note).await?,
-            ("POST", ["ncr", id, "disposition"]) => {
-                let d: Disposition = serde_json::from_slice(&req.body).map_err(|e| Error::invalid(e.to_string()))?;
-                decide(k, &ctx, &mut tx, uuid(id)?, &d).await?;
-            }
-            ("POST", ["capa", id, "verify"]) => verify_capa(k, &ctx, &mut tx, uuid(id)?, &note).await?,
+        let (capability, id) = match (req.method.as_str(), segments.as_slice()) {
+            ("POST", ["holds", id, "release"]) => ("quality.quality_hold.release_hold", id),
+            ("POST", ["ncr", id, "disposition"]) => ("quality.nonconformance.decide", id),
+            ("POST", ["capa", id, "verify"]) => ("quality.capa.verify", id),
             _ => return Err(Error::NotFound("route".into())),
+        };
+        let id: Uuid = id.parse().map_err(|_| Error::NotFound("record".into()))?;
+        let params = if req.body.iter().all(u8::is_ascii_whitespace) {
+            json!({})
+        } else {
+            serde_json::from_slice::<Value>(&req.body).map_err(|e| Error::invalid(e.to_string()))?
+        };
+        let mut inv = ferrum_kernel::capability::Invocation::new(capability, json!({"id": id, "params": params}));
+        if let Some(key) = req.headers.iter().find(|(h, _)| h.eq_ignore_ascii_case("idempotency-key")).and_then(|(_, v)| v.as_str()) {
+            inv = inv.key(key);
         }
-        tx.commit().await?;
+        k.invoke(&ctx, inv).await?;
         Ok(SiteResponse::json(200, &json!({"done": true})))
+    }
+}
+
+/// The three decisions as contracted actions: `quality.quality_hold.release_hold`, `quality.nonconformance.decide`,
+/// `quality.capa.verify`, each kept to a Quality Manager as before.
+struct Decisions;
+
+#[async_trait]
+impl DocHook for Decisions {
+    async fn action(&self, hc: &mut HookCtx<'_>, name: &str, doc: &Doc, params: &Value) -> Result<Option<Value>> {
+        let record = id(doc, "id").ok_or_else(|| Error::internal("a record without its id"))?;
+        let note = || params.get("note").and_then(Value::as_str).unwrap_or_default().to_string();
+        match (hc.entity.def.name.as_str(), name) {
+            ("QualityHold", "release_hold") => release(hc.kernel, hc.ctx, hc.tx, record, &note()).await?,
+            ("Nonconformance", "decide") => {
+                let d: Disposition = serde_json::from_value(params.clone()).map_err(|e| Error::invalid(e.to_string()))?;
+                decide(hc.kernel, hc.ctx, hc.tx, record, &d).await?
+            }
+            ("Capa", "verify") => verify_capa(hc.kernel, hc.ctx, hc.tx, record, &note()).await?,
+            _ => return Ok(None),
+        }
+        Ok(Some(json!({"done": true})))
     }
 }

@@ -53,6 +53,9 @@ pub fn register(h: &mut HookRegistry) {
     }
     h.register("ManagedWarehouse", Arc::new(ManagedHook)).register("PickWave", Arc::new(waves::WaveHook)).register("QualityHold", Arc::new(holds::HoldHook));
     h.add_event_sink(Arc::new(CommandEvents));
+    for entity in ["WarehouseTask", "InboundShipment", "Shipment", "CycleCount", "ReturnAuthorization", "StorageBin", "StorageContract"] {
+        h.register(entity, Arc::new(site::Ops));
+    }
     h.add_site("wms", Arc::new(site::WmsSite));
 }
 

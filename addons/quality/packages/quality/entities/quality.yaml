@@ -16,6 +16,10 @@
     - {name: released_by, type: data, read_only: true, no_copy: true}
     - {name: released_at, type: datetime, read_only: true, no_copy: true}
     - {name: release_note, type: text, read_only: true, no_copy: true}
+  actions:
+    - {name: release_hold, label: Release, permission: read, condition: "doc.status == 'Active'",
+       params: [{name: note, label: Why It Is Safe, type: text, required: true}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {done: {type: boolean}}}, completion: "The hold is Released by a Quality Manager who did not place it, with the note, and stock may be used again, committed with this receipt"}}
   list: {columns: [item, lot, reason, status], sort: reason asc}
 
 - name: Nonconformance
@@ -36,6 +40,10 @@
     - {name: disposition, type: select, options: [Undecided, Use As Is, Rework, Scrap, Return to Supplier], default: Undecided, read_only: true, no_copy: true, in_list: true}
     - {name: disposition_note, type: text, read_only: true, no_copy: true}
     - {name: decided_by, type: data, read_only: true, no_copy: true}
+  actions:
+    - {name: decide, label: Decide, permission: read,
+       params: [{name: disposition, label: Disposition, type: select, options: [Use As Is, Rework, Scrap, Return to Supplier], required: true}, {name: note, label: Why, type: text, required: true}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {done: {type: boolean}}}, completion: "The nonconformance is Dispositioned once by a Quality Manager, with the reason, committed with this receipt"}}
   list: {columns: [title, severity, source, status, disposition], sort: title asc}
 
 - name: CapaAction
@@ -63,4 +71,8 @@
     - {name: effectiveness_note, type: text, read_only: true, no_copy: true}
     - {name: owner_email, type: email, in_list: true}
     - {name: verified_by, type: data, read_only: true, no_copy: true}
+  actions:
+    - {name: verify, label: Verify, permission: read,
+       params: [{name: note, label: How You Know It Worked, type: text, required: true}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {done: {type: boolean}}}, completion: "The corrective action is Verified by a Quality Manager other than its owner once all its actions are done, committed with this receipt"}}
   list: {columns: [title, nonconformance, status], sort: title asc}

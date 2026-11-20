@@ -1,5 +1,5 @@
 package: wms
-version: 0.2.0
+version: 0.2.1
 label: Warehouse Management
 description: Bins, handling units, positions by lot and owner, and warehouse execution on ERP's stock
 depends: [inventory, buying, selling, stock_ops, ops, quality]
@@ -47,7 +47,7 @@ roles:
       - {entity: Warehouse, read: true}
       - {entity: ManagedWarehouse, read: true}
       - {entity: StorageZone, read: true}
-      - {entity: StorageBin, read: true}
+      - {entity: StorageBin, read: true, actions: [move_stock]}
       - {entity: HandlingUnitType, read: true}
       - {entity: HandlingUnit, read: true, write: true, create: true}
       - {entity: InboundShipment, read: true}

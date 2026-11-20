@@ -20,7 +20,8 @@
 use crate::tasks::{self, Confirm, Executor, Refused};
 use crate::{billing, counts, inbound, position, reconcile, returns, shipping, slotting};
 use async_trait::async_trait;
-use ferrum_kernel::{Ctx, Error, Kernel, Result, Site, SiteRequest, SiteResponse, Tx};
+use ferrum_kernel::capability::Invocation;
+use ferrum_kernel::{Ctx, Doc, DocHook, Error, HookCtx, Kernel, Result, Site, SiteRequest, SiteResponse, Tx};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -104,8 +105,7 @@ async fn overview(tx: &mut Tx, tenant: Uuid, warehouse: Uuid) -> Result<Value> {
     }))
 }
 
-/// `refused` is a refusal to give after the transaction commits, because what it recorded has to stay.
-async fn route(k: &Kernel, ctx: &Ctx, tx: &mut Tx, req: &SiteRequest, segments: &[&str], refused: &mut Option<Refused>) -> Result<Value> {
+async fn route(k: &Kernel, ctx: &Ctx, tx: &mut Tx, req: &SiteRequest, segments: &[&str]) -> Result<Value> {
     match (req.method.as_str(), segments) {
         ("GET", ["overview"]) => {
             may(ctx, READ)?;
@@ -137,95 +137,25 @@ async fn route(k: &Kernel, ctx: &Ctx, tx: &mut Tx, req: &SiteRequest, segments: 
             .await?;
             Ok(json!({"tasks": rows}))
         }
-        ("POST", ["tasks", id, "release"]) => {
-            may(ctx, MANAGE)?;
-            let r: Release = body(req)?;
-            let done = tasks::release(k, ctx, tx, uuid(id)?, r.robot.map_or(Executor::Person, Executor::Robot)).await?;
-            Ok(json!({"released": true, "command": done.command, "repeated": done.repeated}))
-        }
-        ("POST", ["tasks", id, "confirm"]) => {
-            may(ctx, WORK)?;
-            let c: Confirm = body(req)?;
-            *refused = tasks::confirm(k, ctx, tx, uuid(id)?, &c).await?;
-            Ok(json!({"done": true}))
-        }
-        ("POST", ["tasks", id, "cancel"]) => {
-            may(ctx, MANAGE)?;
-            let Reason { reason } = body(req)?;
-            Ok(json!({"status": tasks::cancel(k, ctx, tx, uuid(id)?, &reason).await?}))
-        }
-        ("POST", ["tasks", id, "recover"]) => {
-            may(ctx, MANAGE)?;
-            let r: Recover = body(req)?;
-            tasks::recover(k, ctx, tx, uuid(id)?, &r.found_bin, r.qty, &r.note).await?;
-            Ok(json!({"recovered": true}))
-        }
-        ("POST", ["inbound", id, "scan"]) => {
-            may(ctx, WORK)?;
-            inbound::scan(k, ctx, tx, uuid(id)?, &body(req)?).await
-        }
-        ("POST", ["inbound", id, "unknown"]) => {
-            may(ctx, WORK)?;
-            inbound::unknown(k, ctx, tx, uuid(id)?, &body(req)?).await?;
-            Ok(json!({"noted": true}))
-        }
-        ("POST", ["inbound", id, "close"]) => {
-            may(ctx, MANAGE)?;
-            inbound::close(k, ctx, tx, uuid(id)?).await
-        }
-        ("POST", ["inbound", id, "settle"]) => {
-            may(ctx, MANAGE)?;
-            let b: Value = body(req)?;
-            inbound::settle(k, ctx, tx, uuid(id)?, b["note"].as_str().unwrap_or_default()).await?;
-            Ok(json!({"settled": true}))
-        }
-        ("POST", ["shipments", id, "verify"]) => {
-            may(ctx, WORK)?;
-            shipping::verify(k, ctx, tx, uuid(id)?, &body(req)?).await.map(|said| {
-                said.unwrap_or_else(|no| {
-                    *refused = Some(no);
-                    Value::Null
-                })
-            })
-        }
-        ("POST", ["shipments", id, "hand-over"]) => {
-            may(ctx, WORK)?;
-            shipping::hand_over(k, ctx, tx, uuid(id)?, &body(req)?).await
-        }
-        ("POST", ["counts", id, "start"]) => {
-            may(ctx, WORK)?;
-            counts::start(k, ctx, tx, uuid(id)?).await
-        }
-        ("POST", ["counts", id, "enter"]) => {
-            may(ctx, WORK)?;
-            counts::enter(k, ctx, tx, uuid(id)?, &body(req)?).await
-        }
-        ("POST", ["counts", id, "finish"]) => {
-            may(ctx, WORK)?;
-            counts::finish(k, ctx, tx, uuid(id)?).await
-        }
-        ("POST", ["counts", id, "approve"]) => {
-            may(ctx, MANAGE)?;
-            counts::approve(k, ctx, tx, uuid(id)?).await
-        }
-        ("POST", ["returns", id, "receive"]) => {
-            may(ctx, WORK)?;
-            returns::receive(k, ctx, tx, uuid(id)?).await
-        }
-        ("POST", ["returns", id, "dispose"]) => {
-            may(ctx, MANAGE)?;
-            returns::dispose(k, ctx, tx, uuid(id)?, &body(req)?).await
-        }
-        ("POST", ["positions", "status"]) => {
-            may(ctx, MANAGE)?;
-            returns::change_status(tx, ctx, &body(req)?).await?;
-            Ok(json!({"changed": true}))
-        }
-        ("POST", ["positions", "move"]) => {
-            may(ctx, WORK)?;
-            returns::manual_move(tx, ctx, &body(req)?).await?;
-            Ok(json!({"moved": true}))
-        }
+        // Every change is an operation of the gate, the same an agent or another program runs (`Ops` below).
+        ("POST", ["tasks", id, "release"]) => op(k, ctx, req, "warehouse_task.release", Some(id)).await,
+        ("POST", ["tasks", id, "confirm"]) => op(k, ctx, req, "warehouse_task.confirm", Some(id)).await,
+        ("POST", ["tasks", id, "cancel"]) => op(k, ctx, req, "warehouse_task.cancel_task", Some(id)).await,
+        ("POST", ["tasks", id, "recover"]) => op(k, ctx, req, "warehouse_task.recover", Some(id)).await,
+        ("POST", ["inbound", id, "scan"]) => op(k, ctx, req, "inbound_shipment.scan", Some(id)).await,
+        ("POST", ["inbound", id, "unknown"]) => op(k, ctx, req, "inbound_shipment.note_unknown", Some(id)).await,
+        ("POST", ["inbound", id, "close"]) => op(k, ctx, req, "inbound_shipment.close_receipt", Some(id)).await,
+        ("POST", ["inbound", id, "settle"]) => op(k, ctx, req, "inbound_shipment.settle", Some(id)).await,
+        ("POST", ["shipments", id, "verify"]) => op(k, ctx, req, "shipment.verify", Some(id)).await,
+        ("POST", ["shipments", id, "hand-over"]) => op(k, ctx, req, "shipment.hand_over", Some(id)).await,
+        ("POST", ["counts", id, "start"]) => op(k, ctx, req, "cycle_count.start_count", Some(id)).await,
+        ("POST", ["counts", id, "enter"]) => op(k, ctx, req, "cycle_count.enter_count", Some(id)).await,
+        ("POST", ["counts", id, "finish"]) => op(k, ctx, req, "cycle_count.finish_count", Some(id)).await,
+        ("POST", ["counts", id, "approve"]) => op(k, ctx, req, "cycle_count.approve_count", Some(id)).await,
+        ("POST", ["returns", id, "receive"]) => op(k, ctx, req, "return_authorization.receive", Some(id)).await,
+        ("POST", ["returns", id, "dispose"]) => op(k, ctx, req, "return_authorization.dispose", Some(id)).await,
+        ("POST", ["positions", "status"]) => op(k, ctx, req, "storage_bin.change_stock_status", None).await,
+        ("POST", ["positions", "move"]) => op(k, ctx, req, "storage_bin.move_stock", None).await,
         ("GET", ["reconcile"]) => {
             may(ctx, MANAGE)?;
             reconcile::differences(tx, ctx.tenant, uuid(&param(req, "warehouse")?)?).await
@@ -234,11 +164,7 @@ async fn route(k: &Kernel, ctx: &Ctx, tx: &mut Tx, req: &SiteRequest, segments: 
             may(ctx, READ)?;
             Ok(json!({"moves": reconcile::trace(tx, ctx.tenant, uuid(&param(req, "item")?)?, &param(req, "lot")?).await?}))
         }
-        ("POST", ["billing"]) => {
-            may(ctx, MANAGE)?;
-            let b: Bill = body(req)?;
-            billing::bill(k, ctx, tx, b.customer, b.from, b.to).await
-        }
+        ("POST", ["billing"]) => op(k, ctx, req, "storage_contract.bill", None).await,
         _ => Err(Error::NotFound("route".into())),
     }
 }
@@ -250,12 +176,152 @@ impl Site for WmsSite {
         let path = req.path.trim_matches('/').to_string();
         let segments: Vec<&str> = path.split('/').collect();
         let mut tx = k.db.tenant_tx(ctx.tenant).await?;
-        let mut refused = None;
-        let answer = route(k, &ctx, &mut tx, &req, &segments, &mut refused).await?;
+        let answer = route(k, &ctx, &mut tx, &req, &segments).await?;
         tx.commit().await?;
-        match refused {
-            Some(no) => Err(no.into()),
-            None => Ok(SiteResponse::json(200, &answer)),
-        }
+        Ok(SiteResponse::json(200, &answer))
+    }
+}
+
+/// Runs `wms.{capability}` through the gate as the caller, the request's body its parameters (and the record `id`, when
+/// the path names one), under the request's `Idempotency-Key` when it has one. A refusal the operation recorded
+/// (`refused`: a wrong scan, kept on the task) is given as one, after it committed.
+async fn op(k: &Kernel, ctx: &Ctx, req: &SiteRequest, capability: &str, id: Option<&str>) -> Result<Value> {
+    let params: Value = if req.body.iter().all(u8::is_ascii_whitespace) { json!({}) } else { body(req)? };
+    let mut input = json!({"params": params});
+    if let Some(id) = id {
+        input["id"] = json!(uuid(id)?);
+    }
+    let mut inv = Invocation::new(format!("wms.{capability}"), input);
+    if let Some(key) = req.headers.iter().find(|(h, _)| h.eq_ignore_ascii_case("idempotency-key")).and_then(|(_, v)| v.as_str()) {
+        inv = inv.key(key);
+    }
+    let result = k.invoke(ctx, inv).await?.result;
+    match result.get("refused").and_then(Value::as_str) {
+        Some(no) => Err(Error::invalid(no)),
+        None => Ok(result),
+    }
+}
+
+fn given<T: DeserializeOwned>(params: &Value) -> Result<T> {
+    serde_json::from_value(if params.is_null() { json!({}) } else { params.clone() }).map_err(|e| Error::invalid(format!("the parameters: {e}")))
+}
+
+/// The warehouse's operations (each a contracted action of its entity; `wms.<entity>.<action>`), with the roles each
+/// route asked for. A refusal that must stay recorded (a wrong scan) is answered in `refused`, not as an error, so the
+/// gate commits what it recorded.
+pub struct Ops;
+
+#[async_trait]
+impl DocHook for Ops {
+    async fn action(&self, hc: &mut HookCtx<'_>, name: &str, doc: &Doc, params: &Value) -> Result<Option<Value>> {
+        let (k, ctx) = (hc.kernel, hc.ctx);
+        let id = ferrum_domain::util::id(doc, "id").ok_or_else(|| Error::internal("a record without its id"))?;
+        let tx = &mut *hc.tx;
+        let out = match (hc.entity.def.name.as_str(), name) {
+            ("WarehouseTask", "release") => {
+                may(ctx, MANAGE)?;
+                let r: Release = given(params)?;
+                let done = tasks::release(k, ctx, tx, id, r.robot.map_or(Executor::Person, Executor::Robot)).await?;
+                json!({"released": true, "command": done.command, "repeated": done.repeated})
+            }
+            ("WarehouseTask", "confirm") => {
+                may(ctx, WORK)?;
+                let c: Confirm = given(params)?;
+                match tasks::confirm(k, ctx, tx, id, &c).await? {
+                    Some(Refused(no)) => json!({"done": false, "refused": no}),
+                    None => json!({"done": true}),
+                }
+            }
+            ("WarehouseTask", "cancel_task") => {
+                may(ctx, MANAGE)?;
+                let Reason { reason } = given(params)?;
+                json!({"status": tasks::cancel(k, ctx, tx, id, &reason).await?})
+            }
+            ("WarehouseTask", "recover") => {
+                may(ctx, MANAGE)?;
+                let r: Recover = given(params)?;
+                tasks::recover(k, ctx, tx, id, &r.found_bin, r.qty, &r.note).await?;
+                json!({"recovered": true})
+            }
+            ("InboundShipment", "scan") => {
+                may(ctx, WORK)?;
+                inbound::scan(k, ctx, tx, id, &given(params)?).await?
+            }
+            ("InboundShipment", "note_unknown") => {
+                may(ctx, WORK)?;
+                inbound::unknown(k, ctx, tx, id, &given(params)?).await?;
+                json!({"noted": true})
+            }
+            ("InboundShipment", "close_receipt") => {
+                may(ctx, MANAGE)?;
+                inbound::close(k, ctx, tx, id).await?
+            }
+            ("InboundShipment", "settle") => {
+                may(ctx, MANAGE)?;
+                inbound::settle(k, ctx, tx, id, params["note"].as_str().unwrap_or_default()).await?;
+                json!({"settled": true})
+            }
+            ("Shipment", "verify") => {
+                may(ctx, WORK)?;
+                match shipping::verify(k, ctx, tx, id, &given(params)?).await? {
+                    Ok(said) => said,
+                    Err(Refused(no)) => json!({"refused": no}),
+                }
+            }
+            ("Shipment", "hand_over") => {
+                may(ctx, WORK)?;
+                shipping::hand_over(k, ctx, tx, id, &given(params)?).await?
+            }
+            ("CycleCount", "start_count") => {
+                may(ctx, WORK)?;
+                counts::start(k, ctx, tx, id).await?
+            }
+            ("CycleCount", "enter_count") => {
+                may(ctx, WORK)?;
+                counts::enter(k, ctx, tx, id, &given(params)?).await?
+            }
+            ("CycleCount", "finish_count") => {
+                may(ctx, WORK)?;
+                counts::finish(k, ctx, tx, id).await?
+            }
+            ("CycleCount", "approve_count") => {
+                may(ctx, MANAGE)?;
+                counts::approve(k, ctx, tx, id).await?
+            }
+            ("ReturnAuthorization", "receive") => {
+                may(ctx, WORK)?;
+                returns::receive(k, ctx, tx, id).await?
+            }
+            ("ReturnAuthorization", "dispose") => {
+                may(ctx, MANAGE)?;
+                returns::dispose(k, ctx, tx, id, &given(params)?).await?
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(out))
+    }
+
+    async fn collection(&self, hc: &mut HookCtx<'_>, name: &str, params: &Value) -> Result<Option<Value>> {
+        let (k, ctx) = (hc.kernel, hc.ctx);
+        let tx = &mut *hc.tx;
+        let out = match (hc.entity.def.name.as_str(), name) {
+            ("StorageBin", "change_stock_status") => {
+                may(ctx, MANAGE)?;
+                returns::change_status(tx, ctx, &given(params)?).await?;
+                json!({"changed": true})
+            }
+            ("StorageBin", "move_stock") => {
+                may(ctx, WORK)?;
+                returns::manual_move(tx, ctx, &given(params)?).await?;
+                json!({"moved": true})
+            }
+            ("StorageContract", "bill") => {
+                may(ctx, MANAGE)?;
+                let b: Bill = given(params)?;
+                billing::bill(k, ctx, tx, b.customer, b.from, b.to).await?
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(out))
     }
 }
