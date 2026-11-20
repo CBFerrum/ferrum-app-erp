@@ -65,8 +65,11 @@ contributes:
         - Which customers owe us the most, oldest first?
         - What do we owe suppliers this week?
         - How do this month's sales compare with last month's?
-        - Show the trial balance for this fiscal year
         - Which items are running low in stock?
+        # The two prompts the platform's MCP server carried for ERP (A4-P8): now this guide's, served by the platform as
+        # the resource ferrum://guide/erp and the prompt erp-guide. At most six, each at most 160 characters.
+        - Record a sale - draft the sales invoice, show me prices, taxes and totals, and submit only after I confirm
+        - Review last month's books - trial balance, profit and loss, receivables and payables; flag what looks wrong and post nothing
   # The workspace's portal: a customer's own invoices at /portal/invoices/ (the selling package's
   # endpoints) and a supplier's orders and bills at /portal/orders/ (the buying package's), where
   # /open of an invoice or an order takes portal people.
