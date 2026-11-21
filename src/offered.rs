@@ -372,6 +372,9 @@ fn may(hc: &HookCtx<'_>, entity: &str, action: Action) -> Result<()> {
     if hc.ctx.is_system { Ok(()) } else { hc.ctx.require(entity, action).map(|_| ()) }
 }
 
+/// The company's default accounts an issue for another app's record may be charged to, by role.
+const CHARGE_TO: &[&str] = &["cogs_account", "stock_adjustment_account", "default_expense_account"];
+
 /// `reference {entity, id, label}`: the caller's record, kept on ERP's as plain fields (no link to an app that may
 /// not be installed).
 fn reference(params: &Value) -> Result<Value> {
@@ -412,11 +415,23 @@ async fn issue_stock(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result<
     }
     let on = date_of(params, "posting_date")?.unwrap_or_else(|| me.today());
     let refs = reference(params)?;
+    // What the issue is charged to: one of the company's own default accounts, by its role, never an account the
+    // caller picks; none named, the stock entry's own default (the stock adjustment account).
+    let charge = match text(params, "charge_to") {
+        None => None,
+        Some(role) => {
+            if !CHARGE_TO.contains(&role) {
+                return Err(Error::field("charge_to", format!("one of {}", CHARGE_TO.join(", "))));
+            }
+            let co = company(hc.kernel, &sys(hc.ctx), hc.tx, cid).await?;
+            Some(co.account(role).ok_or_else(|| Error::field("charge_to", format!("the company has no {role} set")))?)
+        }
+    };
     let items: Vec<Value> = lines(params)?
         .iter()
         .map(|l| {
             json!({"item": l.get("item"), "qty": l.get("qty"), "uom": l.get("uom"), "source_warehouse": warehouse,
-                   "batch_no": l.get("batch"), "serial_no": l.get("serial")})
+                   "batch_no": l.get("batch"), "serial_no": l.get("serial"), "expense_account": charge})
         })
         .collect();
     let draft = json!({"purpose": "Material Issue", "company": cid, "posting_date": on, "items": items});

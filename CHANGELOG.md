@@ -22,6 +22,9 @@
   granted use, with the engine's (the person recorded as who acted), every input checked either way; the documents'
   own paths do the rest (valuation, posting, the period's lock, the negative-stock rule, taxes). The caller's record
   stays on the document as `reference_entity`, `reference_id` (indexed) and `reference_label`.
+  `issue_stock` takes `charge_to`, the role of one of the company's own default accounts the issue is charged to
+  (`cogs_account`, `stock_adjustment_account`, `default_expense_account`; refused by name when the company has none
+  set; empty: stock adjustment); its cancel reverses to the same account.
 - The assistant's guide for ERP suggests recording a sale and reviewing last month's books, the two prompts the
   platform's MCP server carried for ERP until it served each app's guide as a resource and a prompt (A4-P8).
 - Stock Operations 0.3.3 (package 0.1.1): `make_variants` declares `attributes` as rows `{attribute, value}` (one a

@@ -201,6 +201,57 @@ async fn scenario() {
     let back = Invocation::new("inventory.company.cancel_issue", json!({"id": cid, "params": {"entry": by_use.result["id"]}})).key("job-1-tech-back");
     call(&k, &vault, &tech, back).await.expect("and cancelled through the use");
     assert_eq!(held().await, n("7"));
+    // Charged to the company's own cost of goods sold: that ledger and the stock ledger move by the valuation, and the
+    // cancel moves them back; a role the company has no account for is refused by name.
+    let cogs = Invocation::new(
+        "inventory.company.issue_stock",
+        json!({"id": cid, "params": {"warehouse": stores, "charge_to": "cogs_account", "reference": {"entity": "CallerJob", "id": job, "label": "Job 1"},
+               "lines": [{"item": filter, "qty": "2"}]}}),
+    )
+    .key("job-1-cogs");
+    let on = |role: &'static str| {
+        let k = k.clone();
+        async move {
+            let mut tx = k.db.tenant_tx(tenant).await.unwrap();
+            let v: Option<Decimal> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "select sum(l.debit - l.credit) from journal_line l join e_company c on c.tenant_id = l.tenant_id and c.id = l.company_id \
+                 where l.tenant_id = $1 and l.company_id = $2 and l.account_id = c.{role}"
+            )))
+            .bind(tenant)
+            .bind(cid)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            v.unwrap_or_default()
+        }
+    };
+    let (cogs0, stock0) = (on("cogs_account").await, on("default_inventory_account").await);
+    let charged = call(&k, &vault, &tech, cogs).await.expect("charged to cost of goods sold");
+    assert_eq!(on("cogs_account").await - cogs0, n("10"), "two filters at 5 on cost of goods sold: {:?}", charged.result);
+    assert_eq!(on("default_inventory_account").await - stock0, n("-10"), "and the stock ledger by the same");
+    let back = Invocation::new("inventory.company.cancel_issue", json!({"id": cid, "params": {"entry": charged.result["id"]}})).key("job-1-cogs-back");
+    call(&k, &vault, &tech, back).await.expect("cancelled");
+    assert_eq!(on("cogs_account").await, cogs0, "the cancel reverses to the same account");
+    assert_eq!(held().await, n("7"));
+    {
+        let mut tx = k.db.tenant_tx(tenant).await.unwrap();
+        sqlx::query("update e_company set default_expense_account = null where tenant_id = $1 and id = $2")
+            .bind(tenant)
+            .bind(cid)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let none_set = Invocation::new(
+        "inventory.company.issue_stock",
+        json!({"id": cid, "params": {"warehouse": stores, "charge_to": "default_expense_account", "reference": {"entity": "CallerJob", "id": job},
+               "lines": [{"item": filter, "qty": "1"}]}}),
+    )
+    .key("job-1-no-account");
+    let e = call(&k, &vault, &tech, none_set).await.unwrap_err();
+    assert!(says(&e, "default_expense_account"), "{e:?}");
+    assert_eq!(held().await, n("7"));
     // A use the app did not declare is refused.
     let undeclared = Invocation::new("selling.company.customer_for", json!({"id": cid, "params": {"name": "Nobody"}})).key("job-1-undeclared");
     assert!(call(&k, &vault, &tech, undeclared).await.is_err(), "no use declared, no call");

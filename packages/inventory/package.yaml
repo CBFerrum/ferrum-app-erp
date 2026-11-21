@@ -8,7 +8,9 @@ overlays:
   - entity: Company
     ops:
       - {op: add_action, action: {name: issue_stock, label: Issue Stock for a Record, permission: read, hidden: true,
-          params: [{name: warehouse, label: From Warehouse, type: link, to: Warehouse, required: true}, {name: posting_date, label: Posting Date, type: date}, {name: reference, label: For, type: row, required: true, fields: [{name: entity, label: Entity, type: data, required: true}, {name: id, label: Record Id, type: data, required: true}, {name: label, label: Label, type: data}]},
+          params: [{name: warehouse, label: From Warehouse, type: link, to: Warehouse, required: true}, {name: posting_date, label: Posting Date, type: date},
+                   {name: charge_to, label: Charge To, type: select, options: [cogs_account, stock_adjustment_account, default_expense_account],
+                    description: "Which of the company's own default accounts the issue is charged to; empty: its stock adjustment account"}, {name: reference, label: For, type: row, required: true, fields: [{name: entity, label: Entity, type: data, required: true}, {name: id, label: Record Id, type: data, required: true}, {name: label, label: Label, type: data}]},
                    {name: lines, label: Lines, type: list, required: true, max_items: 500, fields: [{name: item, label: Item, type: link, to: Item, required: true}, {name: qty, label: Quantity, type: decimal, required: true},
                      {name: uom, label: Unit, type: link, to: Uom}, {name: batch, label: Batch, type: data}, {name: serial, label: Serial Numbers, type: data}]}],
           contract: {effect: transactional_action,

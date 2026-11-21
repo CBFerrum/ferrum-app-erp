@@ -199,7 +199,7 @@ its own (its record's id makes it unique):
 
 | Operation | Input (`params`) | Answer |
 |---|---|---|
-| `inventory.company.issue_stock` (inventory ^0.1) | `warehouse`, `posting_date?` (today), `reference: {entity, id, label?}`, `lines: [{item, qty, uom?, batch?, serial?}]` (1 to 500, `qty` above zero) | `{id, name, value: {amount, currency}}`: the submitted Material Issue |
+| `inventory.company.issue_stock` (inventory ^0.1) | `warehouse`, `posting_date?` (today), `charge_to?` (`cogs_account`, `stock_adjustment_account` or `default_expense_account`: the company's own account of that role, refused when it has none; empty: stock adjustment), `reference: {entity, id, label?}`, `lines: [{item, qty, uom?, batch?, serial?}]` (1 to 500, `qty` above zero) | `{id, name, value: {amount, currency}}`: the submitted Material Issue |
 | `inventory.company.cancel_issue` (inventory ^0.1) | `entry` (an issue it made) | `{id, name, status}`; again on a cancelled one, the same |
 | `inventory.company.stock_available` (inventory ^0.1, a query) | `lines: [{item, warehouse}]` | `{lines: [{item, warehouse, qty, uom}]}`, no cost |
 | `selling.company.draft_invoice` (selling ^0.2) | `customer`, `currency?`, `due_date?`, `tax_template?`, `reference`, `lines: [{item?, description, qty, rate, discount_percent?}]` (`rate` at least zero, kept as given) | `{id, name, total: {amount, currency}}`: the draft |
