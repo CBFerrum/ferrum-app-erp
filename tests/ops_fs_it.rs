@@ -3,7 +3,8 @@
 //! its registration took, in its own transaction) against a real PostgreSQL (`FERRUM_ERP_OPS_FS_TEST_DATABASE_URL`,
 //! reset first). Each acts for the person: their rights decide. An issue moves stock and posts once under one key, and
 //! is refused without the right, in a closed period and below zero stock; a drafted invoice totals what the same lines
-//! entered by hand total; a caller who may not read the customer is refused.
+//! entered by hand total; a caller who may not read the customer is refused. Called directly the caller's rights decide;
+//! called by the app through its granted use, the grant does (DECISIONS 21 Nov), and rates and discounts are kept.
 
 use ferrum_kernel::capability::{Invocation, Receipt};
 use ferrum_kernel::tenant::NewTenant;
@@ -185,9 +186,24 @@ async fn scenario() {
     assert!(!says(&e, "repeated") && held().await == n("7"), "fifty when seven are held is refused: {e:?}");
     let user = k.create_user(&admin, "sales@fs.test", "Sales", Some("Correct-Horse-9"), &["Sales User".into()], false).await.unwrap();
     let seller = k.load_ctx(tenant, user, None, "it".into()).await.unwrap();
-    let e = call(&k, &vault, &seller, issue("1", "job-1-seller")).await.unwrap_err();
+    // Called directly, the caller's rights decide: a seller may not make stock entries.
+    let e = k.invoke(&seller, issue("1", "job-1-seller")).await.unwrap_err();
     assert!(matches!(e, Error::Forbidden(_)) || says(&e, "Forbidden"), "the person's rights decide: {e:?}");
     assert_eq!(held().await, n("7"));
+    // Called by the app through its granted use, the grant is the right: a technician with no ERP rights is served,
+    // recorded as who acted.
+    let user = k.create_user(&admin, "tech@fs.test", "Tech", Some("Correct-Horse-9"), &[], false).await.unwrap();
+    let tech = k.load_ctx(tenant, user, None, "it".into()).await.unwrap();
+    let by_use = call(&k, &vault, &tech, issue("1", "job-1-tech")).await.expect("served through the use");
+    assert_eq!(held().await, n("6"));
+    let made = k.get(&admin, "StockEntry", uid(&by_use.result["id"]), false).await.unwrap();
+    assert_eq!(made["created_by"], json!(user.to_string()), "the person is who acted: {made:?}");
+    let back = Invocation::new("inventory.company.cancel_issue", json!({"id": cid, "params": {"entry": by_use.result["id"]}})).key("job-1-tech-back");
+    call(&k, &vault, &tech, back).await.expect("and cancelled through the use");
+    assert_eq!(held().await, n("7"));
+    // A use the app did not declare is refused.
+    let undeclared = Invocation::new("selling.company.customer_for", json!({"id": cid, "params": {"name": "Nobody"}})).key("job-1-undeclared");
+    assert!(call(&k, &vault, &tech, undeclared).await.is_err(), "no use declared, no call");
     let e = call(&k, &vault, &admin, issue("0", "job-1-zero")).await.unwrap_err();
     assert!(says(&e, "lines") && says(&e, "qty"), "the field is named: {e:?}");
     {
@@ -225,7 +241,9 @@ async fn scenario() {
     let seen = available(&admin).await.expect("read");
     assert_eq!(seen.result["lines"][0]["qty"], json!("7"), "{:?}", seen.result);
     assert!(!seen.result.to_string().contains("valuation") && seen.result["lines"][0].get("value").is_none(), "no cost: {:?}", seen.result);
-    assert!(available(&seller).await.is_err(), "a seller who may not read stock entries reads no stock");
+    assert_eq!(available(&tech).await.expect("through the use").result["lines"][0]["qty"], json!("7"), "quantities only, through the use");
+    let direct = Invocation::new("inventory.company.stock_available", json!({"id": cid, "params": {"lines": [{"item": filter, "warehouse": stores}]}}));
+    assert!(k.invoke(&seller, direct).await.is_err(), "a seller asking directly, who may not read stock entries, reads no stock");
 
     // ── a cancel puts the stock back once, and a closed period refuses it ──
     let cancel = |entry: Uuid, key: &str| Invocation::new("inventory.company.cancel_issue", json!({"id": cid, "params": {"entry": entry}})).key(key);
@@ -300,8 +318,25 @@ async fn scenario() {
     }
     let user = k.create_user(&admin, "own@fs.test", "Own", Some("Correct-Horse-9"), &["Own Customers".into()], false).await.unwrap();
     let own = k.load_ctx(tenant, user, None, "it".into()).await.unwrap();
-    let e = call(&k, &vault, &own, draft("job-1-own")).await.unwrap_err();
-    assert!(says(&e, "customer"), "{e:?}");
+    let e = k.invoke(&own, draft("job-1-own")).await.unwrap_err();
+    assert!(says(&e, "customer"), "asked directly, the caller must read the customer: {e:?}");
     let drafts = sql_n("select count(*)::numeric from e_sales_invoice where tenant_id = $1 and reference_id = $2::uuid::text", job).await;
     assert_eq!(drafts, n("1"));
+
+    // ── through the use, the rate and the discount given are kept, even on an item's line ──
+    let priced = Invocation::new(
+        "selling.company.draft_invoice",
+        json!({"id": cid, "params": {"customer": globex, "reference": {"entity": "CallerJob", "id": job, "label": "Job 1"},
+               "lines": [{"item": filter, "description": "Filter", "qty": "2", "rate": "12.50", "discount_percent": "10"}]}}),
+    )
+    .key("job-1-priced");
+    let kept = call(&k, &vault, &tech, priced).await.expect("drafted for the technician");
+    assert_eq!(dec(&kept.result["total"]["amount"]), n("22.5"), "2 x 12.50 less 10%: {:?}", kept.result);
+    let bad = Invocation::new(
+        "selling.company.draft_invoice",
+        json!({"id": cid, "params": {"customer": globex, "reference": {"entity": "CallerJob", "id": job}, "lines": [{"description": "x", "qty": "1", "rate": "1", "discount_percent": "120"}]}}),
+    )
+    .key("job-1-bad-discount");
+    let e = call(&k, &vault, &tech, bad).await.unwrap_err();
+    assert!(says(&e, "discount_percent"), "{e:?}");
 }

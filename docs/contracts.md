@@ -202,8 +202,11 @@ its own (its record's id makes it unique):
 | `inventory.company.issue_stock` (inventory ^0.1) | `warehouse`, `posting_date?` (today), `reference: {entity, id, label?}`, `lines: [{item, qty, uom?, batch?, serial?}]` (1 to 500, `qty` above zero) | `{id, name, value: {amount, currency}}`: the submitted Material Issue |
 | `inventory.company.cancel_issue` (inventory ^0.1) | `entry` (an issue it made) | `{id, name, status}`; again on a cancelled one, the same |
 | `inventory.company.stock_available` (inventory ^0.1, a query) | `lines: [{item, warehouse}]` | `{lines: [{item, warehouse, qty, uom}]}`, no cost |
-| `selling.company.draft_invoice` (selling ^0.2) | `customer`, `currency?`, `due_date?`, `tax_template?`, `reference`, `lines: [{item?, description, qty, rate}]` (`rate` at least zero; a line with an item is priced as a person's would be) | `{id, name, total: {amount, currency}}`: the draft |
+| `selling.company.draft_invoice` (selling ^0.2) | `customer`, `currency?`, `due_date?`, `tax_template?`, `reference`, `lines: [{item?, description, qty, rate, discount_percent?}]` (`rate` at least zero, kept as given) | `{id, name, total: {amount, currency}}`: the draft |
 
-Each acts for the person the call is for: what they may not do (make, submit or cancel a stock entry, read stock or
-the customer) is refused, and so is what the documents refuse (a closed period, stock below zero where the company
-does not allow it). `tests/ops_fs_it.rs` calls them as an app does.
+Whose right it is (DECISIONS, 21 Nov): a person or an agent calling directly acts with their own rights (make,
+submit or cancel a stock entry; make a sales invoice; read the customer, stock and the warehouse); an app calling
+through a granted `uses` acts with the engine's rights, the grant being the right, the person recorded as who acted
+and the app as who asked; the calling app checks its own record's right. Every input is checked either way, and the
+documents' refusals hold (a closed period, stock below zero where the company does not allow it). An invoice keeps
+each line's `rate` and `discount_percent` (0 to 100) as given. `tests/ops_fs_it.rs` calls them as an app does.

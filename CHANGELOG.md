@@ -17,10 +17,11 @@
 - Two operations for another app's record, so no app writes ERP's records or compiles against ERP (Field Service
   first), each on the company: `inventory.company.issue_stock` (inventory 0.1.2) makes and submits a Material Issue of
   the lines from a warehouse, `inventory.company.cancel_issue` cancels one, `inventory.company.stock_available` reads
-  what is in a warehouse (no cost), and `selling.company.draft_invoice` (selling 0.2.4) drafts a Sales Invoice; each acts
-  for the person (their rights to make and submit decide, also in an app's call), through the documents' own paths
-  (valuation, posting, the period's lock, the negative-stock rule; prices and taxes), once per key, and keeps the
-  caller's record on the document as `reference_entity`, `reference_id` (indexed) and `reference_label`.
+  what is in a warehouse (no cost), and `selling.company.draft_invoice` (selling 0.2.4) drafts a Sales Invoice keeping
+  each line's rate and discount as given. Called directly they act with the caller's rights; called by an app through a
+  granted use, with the engine's (the person recorded as who acted), every input checked either way; the documents'
+  own paths do the rest (valuation, posting, the period's lock, the negative-stock rule, taxes). The caller's record
+  stays on the document as `reference_entity`, `reference_id` (indexed) and `reference_label`.
 - The assistant's guide for ERP suggests recording a sale and reviewing last month's books, the two prompts the
   platform's MCP server carried for ERP until it served each app's guide as a resource and a prompt (A4-P8).
 - Stock Operations 0.3.3 (package 0.1.1): `make_variants` declares `attributes` as rows `{attribute, value}` (one a

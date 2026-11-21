@@ -13,15 +13,15 @@ overlays:
                      {name: uom, label: Unit, type: link, to: Uom}, {name: batch, label: Batch, type: data}, {name: serial, label: Serial Numbers, type: data}]}],
           contract: {effect: transactional_action,
             returns: {type: object, properties: {id: {type: string, format: uuid, x-ferrum-link: StockEntry}, name: {type: [string, "null"]}, value: {type: object, properties: {amount: {type: [string, number, "null"]}, currency: {type: string}}}}},
-            completion: "A Material Issue of the lines from the company's warehouse, made and submitted for the record named in reference by the person it is for (their rights to make and submit a stock entry), valued and posted by the stock entry's own path, exists once per effect key, committed with this receipt"}}}
+            completion: "A Material Issue of the lines from the company's warehouse, made and submitted for the record named in reference for the person (a direct caller with their rights to make and submit a stock entry; an app's call with its granted use, the person recorded as who acted), valued and posted by the stock entry's own path, exists once per effect key, committed with this receipt"}}}
       - {op: add_action, action: {name: cancel_issue, label: Cancel an Issue, permission: read, hidden: true,
           params: [{name: entry, label: Stock Entry, type: link, to: StockEntry, required: true}],
           contract: {effect: transactional_action, returns: {type: object, properties: {id: {type: string, format: uuid}, name: {type: [string, "null"]}, status: {type: string}}},
-            completion: "The issue made by issue_stock is cancelled once by the stock entry's own path (its reversal, the period's lock) by the person it is for; asked again of a cancelled one it answers the same, committed with this receipt"}}}
+            completion: "The issue made by issue_stock is cancelled once by the stock entry's own path (its reversal, the period's lock) for the person (a direct caller with the right to cancel; an app's call with its granted use); asked again of a cancelled one it answers the same, committed with this receipt"}}}
       - {op: add_action, action: {name: stock_available, label: Stock Available, permission: read, read_only: true, hidden: true,
           params: [{name: lines, label: Lines, type: list, required: true, max_items: 500, fields: [{name: item, label: Item, type: link, to: Item, required: true}, {name: warehouse, label: Warehouse, type: link, to: Warehouse, required: true}]}],
           contract: {effect: query, returns: {type: object, properties: {lines: {type: array, items: {type: object, properties: {item: {type: string}, warehouse: {type: string}, qty: {type: string}, uom: {type: [string, "null"]}}}}}},
-            completion: "How much of each item is in each of the company's warehouses, from the balance a stock entry's submit checks, for a person who may read stock there; no value and no cost; nothing is saved"}}}
+            completion: "How much of each item is in each of the company's warehouses, from the balance a stock entry's submit checks, for a direct caller who may read stock entries and the warehouse, or an app's call with its granted use; no value and no cost; nothing is saved"}}}
       - {op: add_field, column: true, after: fy_start_month, field: {name: allow_negative_stock, type: check}}
       - {op: add_field, column: true, after: allow_negative_stock, field: {name: over_delivery_allowance, type: percent, min: "0", max: "100", label: Over-Delivery and Receipt Allowance (%),
           description: "How much more than ordered may be delivered or received, for items that set none of their own. Empty: none"}}
