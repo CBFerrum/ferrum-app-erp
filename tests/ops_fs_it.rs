@@ -209,19 +209,17 @@ async fn scenario() {
                "lines": [{"item": filter, "qty": "2"}]}}),
     )
     .key("job-1-cogs");
+    let co_doc = k.get(&admin, "Company", cid, false).await.unwrap();
     let on = |role: &'static str| {
-        let k = k.clone();
+        let (k, account) = (k.clone(), uid(&co_doc[role]));
         async move {
             let mut tx = k.db.tenant_tx(tenant).await.unwrap();
-            let v: Option<Decimal> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "select sum(l.debit - l.credit) from journal_line l join e_company c on c.tenant_id = l.tenant_id and c.id = l.company_id \
-                 where l.tenant_id = $1 and l.company_id = $2 and l.account_id = c.{role}"
-            )))
-            .bind(tenant)
-            .bind(cid)
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
+            let v: Option<Decimal> = sqlx::query_scalar("select sum(debit - credit) from journal_line where tenant_id = $1 and account_id = $2")
+                .bind(tenant)
+                .bind(account)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
             v.unwrap_or_default()
         }
     };
