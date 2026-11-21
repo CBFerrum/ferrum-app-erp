@@ -14,7 +14,7 @@
     - {name: accounts_to, type: data, max_length: 40, visible_if: "doc.kind == 'Accounts'", description: "Account number, inclusive: 4999"}
     - {name: root_type, type: select, options: [Asset, Liability, Equity, Income, Expense], visible_if: "doc.kind == 'Accounts'"}
     - {name: account_type, type: data, max_length: 60, visible_if: "doc.kind == 'Accounts'", description: "One of Account's account types"}
-    - {name: parent_account, type: link, to: Account, link_filters: {is_group: true}, visible_if: "doc.kind == 'Accounts'", description: "Every account under this group"}
+    - {name: parent_account, type: link, to: Account, link_filters: {company: {from: parent.company}, is_group: true}, visible_if: "doc.kind == 'Accounts'", description: "Every account under this group"}
     - {name: formula, type: data, max_length: 500, visible_if: "doc.kind == 'Formula'", description: "[R10] - [R20]"}
     - {name: sign, type: select, options: [Natural, Reversed], default: Natural}
     - {name: show_accounts, type: check, visible_if: "doc.kind == 'Accounts'", description: "List each account beneath the row"}

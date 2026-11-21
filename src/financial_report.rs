@@ -411,7 +411,7 @@ pub(crate) async fn statement(k: &Kernel, tx: &mut Tx, ctx: &Ctx, co: &ReportCom
     let unplaced: Vec<&Acc> = leaf
         .iter()
         .copied()
-        .filter(|a| !placed.contains(&a.id) && !(has_unclosed && matches!(a.root_type.as_str(), "Income" | "Expense")))
+        .filter(|a| !(placed.contains(&a.id) || has_unclosed && matches!(a.root_type.as_str(), "Income" | "Expense")))
         .filter(|a| bal.iter().flatten().any(|b| b.get(&a.id).is_some_and(|v| !v.is_zero())))
         .collect();
     let mut columns = vec![col("account", "Account", "data")];
