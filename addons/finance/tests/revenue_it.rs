@@ -153,4 +153,66 @@ async fn scenario() {
     assert_eq!(t.sql::<(Decimal,)>(entries, hosted).await[0].0, once, "once");
     check(&t, &liability, &asset, "upkeep").await;
     let _ = inv;
+
+    // ── erp-16: progress_is_recognised_and_lowering_it_takes_revenue_back ──
+    let by_progress = json!([{"obligation": "Build", "standalone_price": "400", "method": "By Progress", "income_account": sales}]);
+    let build = uid(&t.post("RevenueContract", contract("400", by_progress)).await);
+    let half = t.action("RevenueContract", build, "set_progress", json!({"line": 1, "percent": "50", "on": yesterday.to_string()})).await.expect("half done");
+    assert_eq!(dec(&half["recognised"]), n("200"));
+    let back = t.action("RevenueContract", build, "set_progress", json!({"line": 1, "percent": "25", "on": today.to_string()})).await.expect("lowered");
+    assert_eq!(dec(&back["recognised"]), n("-100"), "lowering takes revenue back");
+    let early_day = t.action("RevenueContract", build, "set_progress", json!({"line": 1, "percent": "30", "on": yesterday.to_string()})).await;
+    assert!(early_day.is_err(), "never before the progress last reported");
+    check(&t, &liability, &asset, "progress").await;
+
+    // ── a_catch_up_books_the_difference_on_the_day_of_the_change: 1,000 of support cut to 900 ──
+    let year = |price: &str| json!([{"obligation": "Support", "standalone_price": price, "method": "Over Time", "start_date": start.to_string(), "end_date": end.to_string(), "income_account": sales}]);
+    let cut = uid(&t.post("RevenueContract", contract("1000", year("1000"))).await);
+    t.action("RevenueContract", cut, "recognise", json!({})).await.expect("to yesterday");
+    let before = dec(&t.get("RevenueContract", cut).await["recognised_amount"]);
+    let changed =
+        t.action("RevenueContract", cut, "modify", json!({"treatment": "Catch-up", "transaction_price": "900", "reason": "Price cut"})).await.expect("cut");
+    let after = t.get("RevenueContract", cut).await;
+    let now = ferrum_app_erp::deferred::earned(n("900"), start, end, today, 2);
+    assert_eq!((dec(&after["recognised_amount"]), dec(&changed["recognised"])), (now, now - before), "the difference on the day: {changed}");
+    assert_eq!((after["modifications"][0]["treatment"].clone(), dec(&after["modifications"][0]["old_price"])), (json!("Catch-up"), n("1000")));
+    check(&t, &liability, &asset, "catch-up").await;
+
+    // ── a_prospective_change_leaves_earlier_days_alone: support raised to 1,500 with training added ──
+    let grow = uid(&t.post("RevenueContract", contract("1200", year("1200"))).await);
+    t.action("RevenueContract", grow, "recognise", json!({"through": yesterday.to_string()})).await.expect("to yesterday");
+    let fixed = dec(&t.get("RevenueContract", grow).await["recognised_amount"]);
+    let added = json!([{"obligation": "Training", "standalone_price": "300", "method": "Point in Time", "income_account": sales}]);
+    t.action(
+        "RevenueContract",
+        grow,
+        "modify",
+        json!({"treatment": "Prospective", "transaction_price": "1500", "obligations": added, "reason": "Training added"}),
+    )
+    .await
+    .expect("grown");
+    let g = t.get("RevenueContract", grow).await;
+    let allocated: Decimal = g["obligations"].as_array().unwrap().iter().map(|o| dec(&o["allocated_amount"])).sum();
+    assert_eq!(allocated, n("1500"), "I5: the new price is allocated");
+    let through_yesterday = "select coalesce(sum(l.credit - l.debit), 0) from journal_line l join journal_entry e on e.tenant_id = l.tenant_id and e.id = l.entry_id \
+                             where e.source_entity = 'RevenueContract' and e.source_id = $1 and e.posting_date < current_date and l.account_id = (select id from e_account where account_name = 'Sales' limit 1)";
+    assert_eq!(t.sql::<(Decimal,)>(through_yesterday, grow).await[0].0.normalize(), fixed.normalize(), "I6: days before the change unchanged");
+    assert_eq!(dec(&g["obligations"][0]["base_amount"]), fixed, "its base is what it had");
+    check(&t, &liability, &asset, "prospective").await;
+
+    // ── a_price_below_what_is_billed_or_recognised_is_refused; removal ──
+    let low = t.action("RevenueContract", grow, "modify", json!({"treatment": "Catch-up", "transaction_price": "1", "reason": "x"})).await;
+    assert!(low.is_err_and(|e| e.contains("below what is already recognised")));
+    let kept = t.action("RevenueContract", grow, "modify", json!({"treatment": "Catch-up", "remove": "1", "reason": "x"})).await;
+    assert!(kept.is_err_and(|e| e.contains("has revenue recognised")), "an obligation with revenue stays");
+    t.action("RevenueContract", grow, "modify", json!({"treatment": "Catch-up", "remove": "2", "reason": "Training dropped", "transaction_price": "1200"}))
+        .await
+        .expect("training out");
+    let g = t.get("RevenueContract", grow).await;
+    assert_eq!((g["obligations"][1]["removed"].clone(), dec(&g["obligations"][1]["allocated_amount"])), (json!(true), Decimal::ZERO));
+    check(&t, &liability, &asset, "removed").await;
+
+    // ── modify_needs_submit ──
+    let tried = t.k.run_action(&clerk, "RevenueContract", grow, "modify", json!({"treatment": "Catch-up", "reason": "x"})).await;
+    assert!(matches!(tried, Err(Error::Forbidden(_))), "{tried:?}");
 }

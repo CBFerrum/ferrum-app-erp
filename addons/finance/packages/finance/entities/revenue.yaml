@@ -6,7 +6,7 @@
     - {name: item, type: link, to: Item}
     - {name: standalone_price, type: currency, required: true, min: "0", in_list: true, label: Standalone Selling Price}
     - {name: allocated_amount, type: currency, read_only: true, no_copy: true, in_list: true, label: Allocated}
-    - {name: method, type: select, options: [Over Time, Point in Time], required: true, default: Over Time, in_list: true}
+    - {name: method, type: select, options: [Over Time, Point in Time, By Progress], required: true, default: Over Time, in_list: true}
     - {name: start_date, type: date, visible_if: "doc.method == 'Over Time'", required_if: "doc.method == 'Over Time'"}
     - {name: end_date, type: date, visible_if: "doc.method == 'Over Time'", required_if: "doc.method == 'Over Time'"}
     - {name: satisfied_on, type: date, read_only: true, no_copy: true, visible_if: "doc.method == 'Point in Time'"}
@@ -14,6 +14,21 @@
     - {name: cost_center, type: link, to: CostCenter, link_filters: {company: {from: parent.company}}}
     - {name: recognised, type: currency, read_only: true, no_copy: true, in_list: true, label: Recognised So Far}
     - {name: recognised_through, type: date, read_only: true, no_copy: true}
+    - {name: progress_percent, type: percent, read_only: true, no_copy: true, min: "0", max: "100", visible_if: "doc.method == 'By Progress'", label: Progress}
+    - {name: progress_on, type: date, read_only: true, no_copy: true, visible_if: "doc.method == 'By Progress'", label: Progress As Of}
+    - {name: base_amount, type: currency, read_only: true, no_copy: true, hidden: true, description: "Recognised up to the last prospective change"}
+    - {name: base_date, type: date, read_only: true, no_copy: true, hidden: true}
+    - {name: removed, type: check, read_only: true, no_copy: true, label: Removed, description: "Taken out by a change; nothing more is allocated to it"}
+
+- name: RevenueModification
+  label: Contract Change
+  kind: child
+  fields:
+    - {name: changed_on, type: date, read_only: true, in_list: true}
+    - {name: treatment, type: select, options: [Prospective, Catch-up], read_only: true, in_list: true}
+    - {name: old_price, type: currency, read_only: true, in_list: true}
+    - {name: new_price, type: currency, read_only: true, in_list: true}
+    - {name: reason, type: text, read_only: true, in_list: true}
 
 - name: RevenueContract
   label: Revenue Contract
@@ -37,6 +52,7 @@
     - {name: recognised_amount, type: currency, read_only: true, no_copy: true, in_list: true, label: Recognised}
     - {name: asset_amount, type: currency, read_only: true, no_copy: true, label: Contract Asset}
     - {name: status, type: select, options: [Draft, Active, Completed, Cancelled], default: Draft, read_only: true, no_copy: true, in_list: true, in_filter: true}
+    - {name: modifications, type: table, of: RevenueModification, read_only: true, no_copy: true, label: Changes}
     - {name: remarks, type: text}
   actions:
     - {name: recognise, label: Recognise Revenue, docstatus: [1], permission: submit, condition: "doc.status == 'Active'",
@@ -48,4 +64,19 @@
                 {name: "on", type: date, label: Satisfied On, description: "Today when empty; never a day to come"}],
        contract: {effect: transactional_action, returns: {type: object, properties: {line: {type: integer}, satisfied_on: {type: string}, recognised: {type: string}}},
                   completion: "The point-in-time obligation is satisfied on that day, once, and its allocated amount is recognised, committed with this receipt"}}
+    - {name: set_progress, label: Report Progress, docstatus: [1], permission: write, condition: "doc.status == 'Active'",
+       params: [{name: line, type: int, required: true, label: Obligation, description: "Its number on the contract"}, {name: percent, type: decimal, required: true, label: Percent Complete},
+                {name: "on", type: date, label: As Of, description: "Today when empty; never a day to come"}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {line: {type: integer}, percent: {type: string}, recognised: {type: string}}},
+                  completion: "The by-progress obligation's progress is recorded and its revenue recognised through that day (less, when progress was lowered); the same percent again changes nothing, committed with this receipt"}}
+    - {name: modify, label: Change the Contract, docstatus: [1], permission: submit,
+       params: [{name: treatment, type: select, options: [Prospective, Catch-up], required: true, label: Treatment}, {name: transaction_price, type: decimal, label: New Price, description: "Unchanged when empty"},
+                {name: obligations, type: list, label: Obligations, max_items: 100, description: "With line: that obligation changed; without: one added",
+                 fields: [{name: line, label: Line, type: int}, {name: obligation, label: Obligation, type: data}, {name: standalone_price, label: Standalone Selling Price, type: decimal},
+                          {name: method, label: Method, type: select, options: [Over Time, Point in Time, By Progress]}, {name: start_date, label: Start, type: date}, {name: end_date, label: End, type: date},
+                          {name: income_account, label: Income Account, type: link, to: Account}, {name: cost_center, label: Cost Center, type: link, to: CostCenter}, {name: item, label: Item, type: link, to: Item}]},
+                {name: remove, type: data, label: Remove, description: "Numbers of obligations to take out, separated by commas; only ones with nothing recognised"},
+                {name: reason, type: text, required: true, label: Reason}, {name: "on", type: date, label: Effective, description: "Today when empty; never a day to come"}],
+       contract: {effect: transactional_action, returns: {type: object, properties: {transaction_price: {type: string}, obligations: {type: array, items: {type: object, properties: {line: {type: integer}, allocated_amount: {type: [string, number, "null"]}}}}, recognised: {type: string}}},
+                  completion: "The contract has the new price and obligations, allocated by the treatment chosen (prospective: what was earned before the day stays; catch-up: the difference is booked on the day), with the change recorded and its effect through that day in the ledger, committed with this receipt"}}
   list: {columns: [number, customer_name, transaction_price, billed_amount, recognised_amount, status], sort: posting_date desc}

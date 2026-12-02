@@ -37,20 +37,74 @@ pub fn allocate(total: Decimal, prices: &[Decimal], p: u32) -> Vec<Decimal> {
         .collect()
 }
 
-/// What an obligation has earned through `through`: over time, by the day from its start to its end; at a point in
-/// time, all of it once satisfied on or before that day.
+/// What an obligation has earned through `through` (erp-16 8.1): over time, by the day from its start (or the day after
+/// its last prospective change, from what it had then) to its end; at a point in time, all of it once satisfied on or
+/// before that day; by progress, its share at the progress reported on or before that day; taken out, what it had.
 pub fn earned_by(o: &Doc, through: NaiveDate, p: u32) -> Decimal {
     let amount = d(o, "allocated_amount");
+    if o.get("removed").and_then(Value::as_bool).unwrap_or(false) {
+        return d(o, "recognised");
+    }
     match s(o, "method") {
         Some("Point in Time") => match day(o, "satisfied_on") {
             Some(on) if on <= through => amount,
             _ => Decimal::ZERO,
         },
+        Some("By Progress") => match day(o, "progress_on") {
+            Some(on) if on <= through => round(amount * d(o, "progress_percent") / Decimal::ONE_HUNDRED, p),
+            _ => d(o, "recognised"),
+        },
         _ => match (day(o, "start_date"), day(o, "end_date")) {
-            (Some(start), Some(end)) => ferrum_app_erp::deferred::earned(amount, start, end, through, p),
+            (Some(start), Some(end)) => {
+                let base = d(o, "base_amount");
+                let from = day(o, "base_date").map_or(start, |b| start.max(b + Duration::days(1)));
+                if from > end {
+                    // Everything after the change was its last day: all of it.
+                    return if through >= from.min(end) { amount } else { base };
+                }
+                base + ferrum_app_erp::deferred::earned(amount - base, from, end, through, p)
+            }
             _ => Decimal::ZERO,
         },
     }
+}
+
+/// A change's new allocation (erp-16 8.2) over `rows` (the obligations as changed; removed ones marked): catch-up
+/// spreads the whole price over the live ones by standalone price; prospective keeps what each recognised and spreads
+/// the rest by each one's unsatisfied share of its standalone price, setting each over-time one's base on the day
+/// before the change. Answers the rows with their allocation.
+pub fn reallocate(mut rows: Vec<Doc>, price: Decimal, catch_up: bool, before: NaiveDate, p: u32) -> Result<Vec<Doc>> {
+    let live: Vec<usize> = (0..rows.len()).filter(|&i| !rows[i].get("removed").and_then(Value::as_bool).unwrap_or(false)).collect();
+    if catch_up {
+        let parts = allocate(price, &live.iter().map(|&i| d(&rows[i], "standalone_price")).collect::<Vec<_>>(), p);
+        for (&i, part) in live.iter().zip(parts) {
+            rows[i].insert("allocated_amount".into(), money(part));
+        }
+        return Ok(rows);
+    }
+    let rest = price - rows.iter().map(|o| d(o, "recognised")).sum::<Decimal>();
+    let weights: Vec<Decimal> = live
+        .iter()
+        .map(|&i| {
+            let (sp, done, allocated) = (d(&rows[i], "standalone_price"), d(&rows[i], "recognised"), d(&rows[i], "allocated_amount"));
+            if allocated.is_zero() { sp } else { (sp * (Decimal::ONE - done / allocated)).max(Decimal::ZERO) }
+        })
+        .collect();
+    if weights.iter().sum::<Decimal>().is_zero() {
+        if rest.is_zero() {
+            return Ok(rows);
+        }
+        return Err(Error::invalid("nothing is left to allocate the change to"));
+    }
+    for (&i, share) in live.iter().zip(allocate(rest, &weights, p)) {
+        let done = d(&rows[i], "recognised");
+        rows[i].insert("allocated_amount".into(), money(done + share));
+        if s(&rows[i], "method").is_none_or(|m| m == "Over Time") {
+            rows[i].insert("base_amount".into(), money(done));
+            rows[i].insert("base_date".into(), json!(before.to_string()));
+        }
+    }
+    Ok(rows)
 }
 
 fn day(doc: &Doc, k: &str) -> Option<NaiveDate> {
@@ -302,9 +356,212 @@ impl DocHook for ContractHook {
                 let (amount, _) = recognise(hc.kernel, hc.ctx, hc.tx, cid, on).await?;
                 Ok(Some(json!({"line": line, "satisfied_on": on.to_string(), "recognised": money(amount)})))
             }
+            "set_progress" => set_progress(hc, cid, params).await.map(Some),
+            "modify" => modify(hc, cid, params).await.map(Some),
             _ => Ok(None),
         }
     }
+}
+
+fn number_param(params: &Value, k: &str) -> Result<Option<Decimal>> {
+    match params.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(v)) if v.trim().is_empty() => Ok(None),
+        Some(v) => {
+            let text = v.as_str().map_or_else(|| v.to_string(), str::to_string);
+            text.trim().parse::<Decimal>().map(Some).map_err(|_| Error::field(k, "is not a number"))
+        }
+    }
+}
+
+/// `set_progress {line, percent, on?}`: a by-progress obligation's percent complete as of a day, then its revenue
+/// recognised through that day (less, when progress was lowered).
+async fn set_progress(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result<Value> {
+    let on = date_param(params, "on")?.unwrap_or(hc.ctx.today());
+    if on > hc.ctx.today() {
+        return Err(Error::field("on", "is a day to come"));
+    }
+    let percent = number_param(params, "percent")?.ok_or_else(|| Error::field("percent", "is required"))?;
+    if percent < Decimal::ZERO || percent > Decimal::ONE_HUNDRED {
+        return Err(Error::field("percent", "is 0 to 100"));
+    }
+    let line = params.get("line").and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok())).unwrap_or(0);
+    let c = active(hc.kernel, hc.ctx, hc.tx, cid).await?;
+    let obligations = rows(&c, "obligations");
+    let o = usize::try_from(line)
+        .ok()
+        .and_then(|l| obligations.get(l.wrapping_sub(1)))
+        .ok_or_else(|| Error::field("line", "is not an obligation of this contract"))?;
+    if s(o, "method") != Some("By Progress") || o.get("removed").and_then(Value::as_bool).unwrap_or(false) {
+        return Err(Error::field("line", "is not recognised by progress"));
+    }
+    if day(o, "progress_on").is_some_and(|last| on < last) {
+        return Err(Error::field("on", "is before the progress last reported"));
+    }
+    let mut v = Doc::new();
+    v.insert("progress_percent".into(), money(percent));
+    v.insert("progress_on".into(), json!(on.to_string()));
+    hc.kernel.set_child_values_tx(&sys(hc.ctx), hc.tx, ENTITY, "obligations", id(o, "id").unwrap_or_default(), v).await?;
+    let (amount, _) = recognise(hc.kernel, hc.ctx, hc.tx, cid, on).await?;
+    Ok(json!({"line": line, "percent": money(percent), "recognised": money(amount)}))
+}
+
+/// Keys an obligation of `modify` may carry (anything else is refused).
+const OBLIGATION_KEYS: &[&str] = &["line", "obligation", "standalone_price", "method", "start_date", "end_date", "income_account", "cost_center", "item"];
+
+/// `modify {treatment, transaction_price?, obligations?, remove?, reason, on?}` (erp-16 7, 8.2): a submitted contract's
+/// new price and obligations, allocated by the treatment, the change kept in its history, its effect through the day
+/// in the ledger; all in one transaction under the contract's row lock.
+async fn modify(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result<Value> {
+    let today = hc.ctx.today();
+    let on = date_param(params, "on")?.unwrap_or(today);
+    if on > today {
+        return Err(Error::field("on", "is a day to come"));
+    }
+    let catch_up = match params.get("treatment").and_then(Value::as_str) {
+        Some("Catch-up") => true,
+        Some("Prospective") => false,
+        _ => return Err(Error::field("treatment", "Prospective or Catch-up")),
+    };
+    let reason =
+        params.get("reason").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty()).ok_or_else(|| Error::field("reason", "say why"))?.to_string();
+    let c = hc.kernel.get_tx(&sys(hc.ctx), hc.tx, ENTITY, cid, true).await?;
+    if c.get("docstatus").and_then(Value::as_i64) != Some(1) || s(&c, "status") == Some("Cancelled") {
+        return Err(Error::invalid("only a submitted contract that is not cancelled can change"));
+    }
+    let co = company(hc.kernel, &sys(hc.ctx), hc.tx, id(&c, "company").unwrap_or_default()).await?;
+    let before = on - Duration::days(1);
+    // Prospective: what was earned under the old terms is fixed first (I6).
+    let c = if catch_up {
+        c
+    } else {
+        if s(&c, "status") == Some("Active") {
+            recognise(hc.kernel, hc.ctx, hc.tx, cid, before).await?;
+        }
+        hc.kernel.get_tx(&sys(hc.ctx), hc.tx, ENTITY, cid, true).await?
+    };
+    let old_price = d(&c, "transaction_price");
+    let price = number_param(params, "transaction_price")?.unwrap_or(old_price);
+    let mut obligations = rows(&c, "obligations");
+    let given: Vec<Value> = match params.get("obligations") {
+        None | Some(Value::Null) => vec![],
+        Some(Value::Array(a)) => a.clone(),
+        Some(Value::String(t)) if t.trim().is_empty() => vec![],
+        Some(Value::String(t)) => serde_json::from_str::<Vec<Value>>(t).map_err(|e| Error::field("obligations", format!("is not a list: {e}")))?,
+        Some(_) => return Err(Error::field("obligations", "is not a list")),
+    };
+    if given.len() > 100 {
+        return Err(Error::field("obligations", "at most 100"));
+    }
+    let mut errors = Vec::new();
+    for (i, g) in given.iter().enumerate() {
+        let Some(g) = g.as_object() else {
+            errors.push(FieldError::new("obligations", "is not an object").in_row("obligations", i));
+            continue;
+        };
+        if let Some(k) = g.keys().find(|k| !OBLIGATION_KEYS.contains(&k.as_str())) {
+            errors.push(FieldError::new(k.clone(), "is not a field of an obligation").in_row("obligations", i));
+            continue;
+        }
+        let line = g.get("line").and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse().ok()));
+        let target = match line {
+            Some(l) => match usize::try_from(l).ok().filter(|l| (1..=obligations.len()).contains(l)) {
+                Some(l) => l - 1,
+                None => {
+                    errors.push(FieldError::new("line", "is not an obligation of this contract").in_row("obligations", i));
+                    continue;
+                }
+            },
+            None => {
+                obligations.push(Doc::new());
+                obligations.len() - 1
+            }
+        };
+        let o = &mut obligations[target];
+        let had = d(o, "recognised");
+        if !had.is_zero() && g.get("method").and_then(Value::as_str).is_some_and(|m| Some(m) != s(o, "method")) {
+            errors.push(FieldError::new("method", "cannot change once revenue was recognised").in_row("obligations", i));
+            continue;
+        }
+        for (k, v) in g.iter().filter(|(k, _)| k.as_str() != "line") {
+            o.insert(k.clone(), v.clone());
+        }
+        if s(o, "method").is_none() {
+            o.insert("method".into(), json!("Over Time"));
+        }
+        if s(o, "obligation").is_none() || id(o, "income_account").is_none() {
+            errors.push(FieldError::new("obligation", "an obligation and its income account are required").in_row("obligations", i));
+        }
+        if s(o, "method") == Some("Over Time") {
+            match (day(o, "start_date"), day(o, "end_date")) {
+                (Some(start), Some(end)) if end >= start && end >= on => {}
+                _ => errors
+                    .push(FieldError::new("end_date", "an over-time obligation runs from its start to an end on or after the change").in_row("obligations", i)),
+            }
+        }
+        for f in ["income_account", "cost_center"] {
+            let Some(a) = id(o, f) else { continue };
+            let table = if f == "income_account" { "e_account" } else { "e_cost_center" };
+            let of: Option<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("select company from {table} where tenant_id = $1 and id = $2")))
+                .bind(hc.ctx.tenant)
+                .bind(a)
+                .fetch_optional(&mut **hc.tx)
+                .await?
+                .flatten();
+            if of != Some(co.id) {
+                errors.push(FieldError::new(f, "is not of the contract's company").in_row("obligations", i));
+            }
+        }
+    }
+    let removing: Vec<usize> = match params.get("remove").and_then(Value::as_str).filter(|r| !r.trim().is_empty()) {
+        None => vec![],
+        Some(r) => r
+            .split(',')
+            .map(|x| x.trim().parse::<usize>().map_err(|_| Error::field("remove", "give obligation numbers separated by commas")))
+            .collect::<Result<_>>()?,
+    };
+    for l in removing {
+        match obligations.get_mut(l.wrapping_sub(1)) {
+            Some(o) if d(o, "recognised").is_zero() => {
+                o.insert("removed".into(), json!(true));
+                o.insert("allocated_amount".into(), money(Decimal::ZERO));
+            }
+            Some(_) => errors.push(FieldError::new("remove", format!("obligation {l} has revenue recognised: it stays"))),
+            None => errors.push(FieldError::new("remove", format!("{l} is not an obligation of this contract"))),
+        }
+    }
+    let recognised: Decimal = obligations.iter().map(|o| d(o, "recognised")).sum();
+    if price < d(&c, "billed_amount") {
+        errors.push(FieldError::new("transaction_price", "is below what was billed: credit what was billed beyond it first"));
+    }
+    if price < recognised {
+        errors.push(FieldError::new("transaction_price", "is below what is already recognised"));
+    }
+    if !errors.is_empty() {
+        return Err(Error::Validation(errors));
+    }
+    let obligations = reallocate(obligations, price, catch_up, before, co.precision)?;
+    let child = hc.ctx.schema.entity("RevenueObligation").cloned().ok_or_else(|| Error::internal("RevenueObligation"))?;
+    let keep = |r: Doc| -> Doc { r.into_iter().filter(|(k, _)| k == "id" || child.field(k).is_some()).collect() };
+    let stored: Vec<Doc> = obligations.into_iter().map(keep).collect();
+    hc.kernel.set_child_rows_tx(&sys(hc.ctx), hc.tx, ENTITY, "obligations", cid, stored).await?;
+    let mut history = rows(&c, "modifications");
+    history.push(
+        json!({"changed_on": on.to_string(), "treatment": if catch_up { "Catch-up" } else { "Prospective" }, "old_price": money(old_price), "new_price": money(price), "reason": reason})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+    );
+    hc.kernel.set_child_rows_tx(&sys(hc.ctx), hc.tx, ENTITY, "modifications", cid, history).await?;
+    let mut v = Doc::new();
+    v.insert("transaction_price".into(), money(price));
+    v.insert("status".into(), json!("Active"));
+    hc.kernel.set_values_tx(&sys(hc.ctx), hc.tx, ENTITY, cid, v).await?;
+    let (amount, _) = recognise(hc.kernel, hc.ctx, hc.tx, cid, on.min(today)).await?;
+    let after = hc.kernel.get_tx(&sys(hc.ctx), hc.tx, ENTITY, cid, false).await?;
+    let lines: Vec<Value> =
+        rows(&after, "obligations").iter().enumerate().map(|(i, o)| json!({"line": i + 1, "allocated_amount": o.get("allocated_amount")})).collect();
+    Ok(json!({"transaction_price": money(price), "obligations": lines, "recognised": money(amount)}))
 }
 
 /// Whether a submitted sales invoice line names the contract (a credit note's that brings the total to zero too).
@@ -520,5 +777,62 @@ mod tests {
         assert_eq!(earned_by(point, day("2026-02-10"), 2), n("800"));
         let unsatisfied = json!({"method": "Point in Time", "allocated_amount": "800"});
         assert_eq!(earned_by(unsatisfied.as_object().unwrap(), day("2030-01-01"), 2), Decimal::ZERO);
+    }
+
+    fn doc(v: Value) -> Doc {
+        v.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn progress_earns_its_share() {
+        let day = |v: &str| v.parse::<NaiveDate>().unwrap();
+        // 400 allocated, 25% as of 1 March: 100 from that day; before it, what was recognised stays.
+        let o = doc(json!({"method": "By Progress", "allocated_amount": "400", "progress_percent": "25", "progress_on": "2026-03-01", "recognised": "40"}));
+        assert_eq!(earned_by(&o, day("2026-03-01"), 2), n("100"));
+        assert_eq!(earned_by(&o, day("2026-02-28"), 2), n("40"));
+    }
+
+    #[test]
+    fn an_over_time_obligation_with_a_base_earns_only_the_rest() {
+        let day = |v: &str| v.parse::<NaiveDate>().unwrap();
+        // 365 over 2026; changed on 1 April with 90 recognised and 455 allocated: from 1 April the other 365 run over
+        // the 275 days left.
+        let o = doc(
+            json!({"method": "Over Time", "allocated_amount": "455", "base_amount": "90", "base_date": "2026-03-31", "start_date": "2026-01-01", "end_date": "2026-12-31"}),
+        );
+        assert_eq!(earned_by(&o, day("2026-03-31"), 2), n("90"), "nothing more before the change");
+        assert_eq!(
+            earned_by(&o, day("2026-04-30"), 2),
+            n("90") + ferrum_app_erp::deferred::earned(n("365"), day("2026-04-01"), day("2026-12-31"), day("2026-04-30"), 2)
+        );
+        assert_eq!(earned_by(&o, day("2027-01-01"), 2), n("455"), "all of it by the end");
+    }
+
+    #[test]
+    fn a_prospective_change_allocates_the_remainder_by_unsatisfied_price() {
+        let day = |v: &str| v.parse::<NaiveDate>().unwrap();
+        // Support 1,200 allocated, 300 recognised (a quarter done, so 3/4 of its 1,200 standalone price unsatisfied:
+        // 900); training added at 300. New price 1,800: 1,500 left, split 900 : 300, so 1,125 and 375.
+        let rows = vec![
+            doc(json!({"method": "Over Time", "standalone_price": "1200", "allocated_amount": "1200", "recognised": "300"})),
+            doc(json!({"method": "Point in Time", "standalone_price": "300"})),
+        ];
+        let out = reallocate(rows, n("1800"), false, day("2026-03-31"), 2).unwrap();
+        assert_eq!((d(&out[0], "allocated_amount"), d(&out[1], "allocated_amount")), (n("1425"), n("375")), "300 kept plus 1,125");
+        assert_eq!((d(&out[0], "base_amount"), s(&out[0], "base_date")), (n("300"), Some("2026-03-31")));
+        assert!(out[1].get("base_amount").is_none(), "a point-in-time one takes no base");
+    }
+
+    #[test]
+    fn a_catch_up_allocates_the_whole_price_again() {
+        let day = |v: &str| v.parse::<NaiveDate>().unwrap();
+        // 1,000 cut to 900 over 600 and 300 standalone: 600 and 300; a removed one gets nothing.
+        let rows = vec![
+            doc(json!({"standalone_price": "600", "allocated_amount": "666.67", "recognised": "300"})),
+            doc(json!({"standalone_price": "300", "allocated_amount": "333.33"})),
+            doc(json!({"standalone_price": "50", "removed": true, "allocated_amount": "0"})),
+        ];
+        let out = reallocate(rows, n("900"), true, day("2026-03-31"), 2).unwrap();
+        assert_eq!(out.iter().map(|o| d(o, "allocated_amount")).collect::<Vec<_>>(), vec![n("600"), n("300"), n("0")]);
     }
 }
