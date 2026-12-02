@@ -357,6 +357,18 @@ async fn price_document(hc: &mut HookCtx<'_>, company_doc: &Doc, params: &Value)
     Ok(json!({"document": doc}))
 }
 
+/// The gate's key for a route's write (the add-ons' screens): the request's `Idempotency-Key`, 8 to 200 characters,
+/// or a key made for this one request when it sends none (a retry without one is a new request, as before the route
+/// went through the gate; each operation's own state check refuses a second release or decision).
+pub fn request_key(req: &ferrum_kernel::SiteRequest) -> Result<String> {
+    let sent = req.headers.iter().find(|(h, _)| h.eq_ignore_ascii_case("idempotency-key")).map(|(_, v)| v);
+    match sent.map(|v| v.as_str().map(str::trim)) {
+        None => Ok(Uuid::now_v7().to_string()),
+        Some(Some(k)) if (8..=200).contains(&k.chars().count()) => Ok(k.to_string()),
+        Some(_) => Err(Error::field("Idempotency-Key", "is 8 to 200 characters")),
+    }
+}
+
 // ───────────────────────────── stock and invoices for another app's record (erp-ops-fs) ─────────────────────────────
 
 /// Who an operation for another app's record acts as (DECISIONS, 21 Nov, "whose right it is"): called directly by a

@@ -183,7 +183,7 @@ impl Site for WmsSite {
 }
 
 /// Runs `wms.{capability}` through the gate as the caller, the request's body its parameters (and the record `id`, when
-/// the path names one), under the request's `Idempotency-Key` when it has one. A refusal the operation recorded
+/// the path names one), under the request's `Idempotency-Key`, or a key made for the request when it sends none. A refusal the operation recorded
 /// (`refused`: a wrong scan, kept on the task) is given as one, after it committed.
 async fn op(k: &Kernel, ctx: &Ctx, req: &SiteRequest, capability: &str, id: Option<&str>) -> Result<Value> {
     let params: Value = if req.body.iter().all(u8::is_ascii_whitespace) { json!({}) } else { body(req)? };
@@ -191,10 +191,7 @@ async fn op(k: &Kernel, ctx: &Ctx, req: &SiteRequest, capability: &str, id: Opti
     if let Some(id) = id {
         input["id"] = json!(uuid(id)?);
     }
-    let mut inv = Invocation::new(format!("wms.{capability}"), input);
-    if let Some(key) = req.headers.iter().find(|(h, _)| h.eq_ignore_ascii_case("idempotency-key")).and_then(|(_, v)| v.as_str()) {
-        inv = inv.key(key);
-    }
+    let inv = Invocation::new(format!("wms.{capability}"), input).key(ferrum_app_erp::offered::request_key(req)?);
     let result = k.invoke(ctx, inv).await?.result;
     match result.get("refused").and_then(Value::as_str) {
         Some(no) => Err(Error::invalid(no)),

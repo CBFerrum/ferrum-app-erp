@@ -396,7 +396,10 @@ impl Site for HmrcSite {
                 }
                 sent["user_agent"] = json!(req.headers.get("user-agent").and_then(Value::as_str).unwrap_or_default());
                 sent["public_ip"] = json!(req.client_ip);
-                let call = |op: &str, params: Value| Invocation::new(format!("gb.gb_vat_return.{op}"), json!({"id": rid, "params": params}));
+                let key = ferrum_app_erp::offered::request_key(&req)?;
+                let call = |op: &str, params: Value| {
+                    Invocation::new(format!("gb.gb_vat_return.{op}"), json!({"id": rid, "params": params})).key(format!("{key}:{op}"))
+                };
                 k.invoke(&user, call("record_client", sent)).await?;
                 let filed = k.invoke(&user, call("submit", json!({}))).await?.result;
                 Ok(SiteResponse::json(200, &json!({"status": filed.get("hmrc_status")})))

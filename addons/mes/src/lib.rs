@@ -217,7 +217,7 @@ async fn route(k: &Kernel, ctx: &Ctx, tx: &mut Tx, req: &SiteRequest, segments: 
 }
 
 /// Runs `mes.{capability}` on record `id` through the gate as the caller, the body its parameters, under the request's
-/// `Idempotency-Key` when it has one.
+/// `Idempotency-Key`, or a key made for the request when it sends none.
 async fn op(k: &Kernel, ctx: &Ctx, req: &SiteRequest, capability: &str, id: &str) -> Result<Value> {
     let id: Uuid = id.parse().map_err(|_| Error::NotFound("record".into()))?;
     let params = if req.body.iter().all(u8::is_ascii_whitespace) {
@@ -225,10 +225,8 @@ async fn op(k: &Kernel, ctx: &Ctx, req: &SiteRequest, capability: &str, id: &str
     } else {
         serde_json::from_slice::<Value>(&req.body).map_err(|e| Error::invalid(format!("the request body: {e}")))?
     };
-    let mut inv = ferrum_kernel::capability::Invocation::new(format!("mes.{capability}"), json!({"id": id, "params": params}));
-    if let Some(key) = req.headers.iter().find(|(h, _)| h.eq_ignore_ascii_case("idempotency-key")).and_then(|(_, v)| v.as_str()) {
-        inv = inv.key(key);
-    }
+    let inv = ferrum_kernel::capability::Invocation::new(format!("mes.{capability}"), json!({"id": id, "params": params}))
+        .key(ferrum_app_erp::offered::request_key(req)?);
     Ok(k.invoke(ctx, inv).await?.result)
 }
 

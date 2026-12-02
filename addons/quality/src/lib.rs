@@ -200,7 +200,7 @@ async fn verify_capa(k: &Kernel, ctx: &Ctx, tx: &mut Tx, capa: Uuid, note: &str)
 
 /// Endpoints under `/api/app/quality/`: `POST /holds/{id}/release`, `/ncr/{id}/disposition` and
 /// `/capa/{id}/verify`, each the operation of the gate an agent runs (`Decisions`), under the request's
-/// `Idempotency-Key` when it has one.
+/// `Idempotency-Key`, or a key made for the request when it sends none.
 struct QualitySite;
 
 #[async_trait]
@@ -221,10 +221,7 @@ impl Site for QualitySite {
         } else {
             serde_json::from_slice::<Value>(&req.body).map_err(|e| Error::invalid(e.to_string()))?
         };
-        let mut inv = ferrum_kernel::capability::Invocation::new(capability, json!({"id": id, "params": params}));
-        if let Some(key) = req.headers.iter().find(|(h, _)| h.eq_ignore_ascii_case("idempotency-key")).and_then(|(_, v)| v.as_str()) {
-            inv = inv.key(key);
-        }
+        let inv = ferrum_kernel::capability::Invocation::new(capability, json!({"id": id, "params": params})).key(ferrum_app_erp::offered::request_key(&req)?);
         k.invoke(&ctx, inv).await?;
         Ok(SiteResponse::json(200, &json!({"done": true})))
     }
