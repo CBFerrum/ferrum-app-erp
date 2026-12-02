@@ -148,6 +148,14 @@ pub async fn update_items(hc: &mut HookCtx<'_>, side: Side, doc: &Doc, params: &
             if q < Decimal::ZERO {
                 return Err(Error::field("qty", format!("{what}: a quantity is not negative")));
             }
+            // A drop-ship line is not cut below what was ordered from the supplier for it (erp-10's open point).
+            let ordered = if side == Side::Selling { d(r, "drop_ship_ordered_qty") } else { Decimal::ZERO };
+            if q < ordered - QTY_TOLERANCE {
+                return Err(Error::field(
+                    "qty",
+                    format!("{what} cannot go below {}: that much is ordered from the supplier for it; change that purchase order first", qty_text(ordered)),
+                ));
+            }
             if q.is_zero() {
                 if floor > Decimal::ZERO {
                     return Err(Error::field(

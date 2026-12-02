@@ -15,6 +15,7 @@
   Colombia, Argentina, Peru (rates by category and date, registration numbers with their check digits where the
   authority publishes one, the reverse charge on services from abroad, a return of ERP's sums). Rates are the program's
   table, not yet re-read from each authority.
+- Update Items no longer cuts a drop-ship sales line below what was ordered from the supplier for it.
 - Add-on routes without an Idempotency-Key get a key made for the request (they were refused at the gate). An app's
   call of ERP's operations through its use is audited naming the app.
 

@@ -126,6 +126,9 @@ async fn scenario() {
     assert_eq!(dec(&so_now["items"][1]["drop_ship_ordered_qty"]), n("2"));
     let e = t.action("SalesOrder", so_id, "make_drop_ship_order", json!({})).await.unwrap_err();
     assert!(e.contains("no line the supplier delivers is left to order"), "{e}");
+    // erp-10's open point: the sales line is not cut below what was ordered from the supplier for it.
+    let cut = t.action("SalesOrder", so_id, "update_items", json!({"line": 2, "qty": "1"})).await.unwrap_err();
+    assert!(cut.contains("ordered from the supplier"), "{cut}");
     // Two submits also wait on the order number's counter (numbered on submit), so they cannot show the sales order's
     // row lock. An Update Items that starts while another order's submit is not yet committed can: it must wait for the
     // sales order and then count that order. A second sale of two sofas: one ordered, then one more twice.

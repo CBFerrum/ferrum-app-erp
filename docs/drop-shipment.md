@@ -28,5 +28,5 @@ drop-ship lines are open.
 
 ## Not covered
 Shipping notices from the supplier's portal, tracking the supplier's parcel, landed cost on drop-ship lines,
-inter-company drop shipment, back-to-back orders that pass through stock, and lowering a sales line below what is
-already ordered from the supplier (the purchase order is changed first).
+inter-company drop shipment and back-to-back orders that pass through stock. A sales line is not cut below what is
+already ordered from the supplier for it: change the purchase order first (Update Items refuses it).
