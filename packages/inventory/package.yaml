@@ -1,7 +1,7 @@
 package: inventory
-version: 0.1.2
+version: 0.1.3
 label: Inventory
-description: Append-only stock ledger with moving-average and FIFO cost layers. Backdated entries post forward; nothing is ever reposted.
+description: Append-only stock ledger with moving-average, FIFO or standard-cost valuation. Backdated entries post forward; nothing is ever reposted.
 depends: [accounting]
 
 overlays:
@@ -46,7 +46,8 @@ overlays:
   - entity: Item
     ops:
       - {op: add_field, column: true, after: stock_uom, field: {name: is_stock_item, type: check, default: true, in_filter: true}}
-      - {op: add_field, column: true, after: is_stock_item, field: {name: valuation_method, type: select, options: [Moving Average, FIFO], default: Moving Average}}
+      - {op: add_field, column: true, after: is_stock_item, field: {name: valuation_method, type: select, options: [Moving Average, FIFO, Standard Cost], default: Moving Average,
+          description: "Standard Cost: stock is worth its quantity at the company's standard (a Standard Cost Update sets it); what a receipt or production costs above or below it goes to a variance account. Changes only while the item has no stock"}}
       - {op: add_field, column: true, after: standard_rate, field: {name: default_warehouse, type: link, to: Warehouse, link_filters: {is_group: false}}}
       - {op: add_field, column: true, after: expense_account, field: {name: safety_stock, type: decimal, default: 0, min: "0"}}
       - {op: add_field, column: true, after: safety_stock, field: {name: has_serial_no, type: check}}
@@ -61,13 +62,14 @@ modules:
     label: Inventory
     icon: package
     order: 30
-    items: [StockEntry, CarrierShipment, Item, Warehouse, CarrierConnection, CarrierTemplate, ItemPrice, report:stock_balance, report:goods_in_transit, report:stock_ledger]
+    items: [StockEntry, StandardCostUpdate, CarrierShipment, Item, Warehouse, CarrierConnection, CarrierTemplate, ItemPrice, report:stock_balance, report:goods_in_transit, report:stock_ledger]
 
 roles:
   - name: Stock Manager
     description: Items, warehouses and price lists.
     permissions:
       - {entity: StockEntry, read: true, write: true, create: true, delete: true, submit: true, cancel: true, export: true}
+      - {entity: StandardCostUpdate, read: true, write: true, create: true, delete: true, submit: true}
       - {entity: Item, read: true, write: true, create: true, delete: true, export: true, import: true}
       - {entity: ItemGroup, read: true, write: true, create: true, delete: true}
       - {entity: Warehouse, read: true, write: true, create: true, delete: true}
@@ -86,6 +88,7 @@ roles:
   - name: Stock User
     permissions:
       - {entity: StockEntry, read: true, write: true, create: true, delete: true, submit: true}
+      - {entity: StandardCostUpdate, read: true}
       - {entity: Item, read: true}
       - {entity: Warehouse, read: true}
       - {entity: Company, read: true}
@@ -96,7 +99,10 @@ roles:
       - {entity: CarrierShipment, read: true, write: true, create: true}
       - {entity: Address, read: true}
       - {entity: NumberSeries, read: true}
-export_tables: [stock_move, stock_balance, cost_layer, serial_no]
+  - name: Accounts Manager
+    permissions:
+      - {entity: StandardCostUpdate, read: true}
+export_tables: [stock_move, stock_balance, cost_layer, serial_no, standard_cost]
 
 # Labels (OP-20): small pages with barcodes, or text a label printer reads; printed for many records at once
 # with POST /api/documents/{key}/labels. A workspace edits them under Settings.

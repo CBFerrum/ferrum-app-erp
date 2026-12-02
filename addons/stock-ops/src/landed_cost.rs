@@ -254,6 +254,8 @@ async fn revalue(
                     exact_value: Some(v),
                     batch_no: p.batch.clone(),
                     serials: p.serials.clone(),
+                    // Standard cost: a landed cost on a standard item is a purchase price variance.
+                    variance_account: co.account("purchase_price_variance_account"),
                     ..Default::default()
                 });
             }
@@ -299,6 +301,7 @@ async fn revalue(
                     batch_no: parts[k].batch.clone(),
                     serials,
                     source_line: Some(open[j].origin),
+                    variance_account: co.account("purchase_price_variance_account"),
                     ..Default::default()
                 });
             }

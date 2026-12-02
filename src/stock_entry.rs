@@ -223,6 +223,8 @@ impl DocHook for StockEntryHook {
                     batch_no: s(r, "batch_no").map(str::to_string),
                     serials: parse_serials(s(r, "serial_no")),
                     source_line: line,
+                    // Standard cost: what production cost above or below the output's standard.
+                    variance_account: if p == MANUFACTURE { co.account("production_variance_account") } else { None },
                     ..Default::default()
                 }
             })

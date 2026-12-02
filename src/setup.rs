@@ -62,6 +62,9 @@ const COA: &[(&str, &str, &str, bool, &str, &str)] = &[
     ("5110", "Cost of Goods Sold", "Direct Expenses", false, "Expense", "Cost of Goods Sold"),
     ("5120", "Stock Adjustment", "Direct Expenses", false, "Expense", "Stock Adjustment"),
     ("5130", "Manufacturing Overheads Absorbed", "Direct Expenses", false, "Expense", "Expense"),
+    ("5140", "Purchase Price Variance", "Direct Expenses", false, "Expense", "Expense"),
+    ("5150", "Production Variance", "Direct Expenses", false, "Expense", "Expense"),
+    ("5160", "Standard Cost Revaluation", "Direct Expenses", false, "Expense", "Expense"),
     ("5200", "Indirect Expenses", "Expenses", true, "Expense", ""),
     ("5210", "Administrative Expenses", "Indirect Expenses", false, "Expense", "Expense"),
     ("5220", "Salaries", "Indirect Expenses", false, "Expense", "Expense"),
@@ -92,7 +95,13 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("retained_earnings_account", "Retained Earnings"),
     ("opening_balance_account", "Opening Balance Equity"),
     ("overhead_absorbed_account", "Manufacturing Overheads Absorbed"),
+    ("purchase_price_variance_account", "Purchase Price Variance"),
+    ("production_variance_account", "Production Variance"),
+    ("standard_cost_revaluation_account", "Standard Cost Revaluation"),
 ];
+
+/// Defaults a chart template need not stand for (standard cost's variance accounts; empty, stock adjustment).
+const OPTIONAL_DEFAULTS: &[&str] = &["purchase_price_variance_account", "production_variance_account", "standard_cost_revaluation_account"];
 
 /// One account of the standard chart, as a new record for `company`, standing for itself.
 fn coa_record(company: Uuid, currency: &Value, entry: &(&str, &str, &str, bool, &str, &str), parent: Option<&String>, number: bool) -> Doc {
@@ -419,7 +428,12 @@ pub fn template_problems(rows: &[Doc]) -> Vec<String> {
         }
     }
     let name = |n: &str| COA.iter().find(|e| e.0 == n).map_or("", |e| e.1);
-    let leaves = DEFAULTS.iter().filter_map(|(_, a)| COA.iter().find(|e| e.1 == *a).map(|e| e.0)).chain(["1142", "1151", "1152", "2131", "2132"]);
+    // A template need not carry the standard-cost variance accounts: a company without them books to stock adjustment.
+    let leaves = DEFAULTS
+        .iter()
+        .filter(|(f, _)| !OPTIONAL_DEFAULTS.contains(f))
+        .filter_map(|(_, a)| COA.iter().find(|e| e.1 == *a).map(|e| e.0))
+        .chain(["1142", "1151", "1152", "2131", "2132"]);
     for n in leaves {
         match stands.get(n) {
             None => out.push(format!("no account stands for {n} ({})", name(n))),

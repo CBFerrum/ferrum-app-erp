@@ -698,7 +698,14 @@ impl DocHook for SubcontractingReceiptHook {
                             continue;
                         }
                         side_value += v;
-                        receipts.push(MoveIn { item: o.item, warehouse, qty: *q, exact_value: Some(v), ..Default::default() });
+                        receipts.push(MoveIn {
+                            item: o.item,
+                            warehouse,
+                            qty: *q,
+                            exact_value: Some(v),
+                            variance_account: co.account("purchase_price_variance_account"),
+                            ..Default::default()
+                        });
                     }
                     value = main;
                 }
@@ -712,6 +719,8 @@ impl DocHook for SubcontractingReceiptHook {
                 batch_no: s(r, "batch_no").map(str::to_string),
                 serials: parse_serials(s(r, "serial_no")),
                 source_line: id(r, "id"),
+                // Standard cost: what the subcontracted goods cost above or below the standard.
+                variance_account: co.account("purchase_price_variance_account"),
                 ..Default::default()
             });
         }

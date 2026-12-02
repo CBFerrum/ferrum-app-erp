@@ -1,0 +1,25 @@
+- name: StandardCostUpdateItem
+  label: Standard Cost Line
+  kind: child
+  fields:
+    - {name: item, type: link, to: Item, required: true, in_list: true, link_filters: {is_stock_item: true}}
+    - {name: standard_rate, type: decimal, required: true, min: "0", in_list: true, label: New Standard, description: "Per stock unit, in the company's currency"}
+    - {name: previous_rate, type: decimal, read_only: true, no_copy: true, in_list: true, label: Previous Standard}
+    - {name: stock_qty, type: decimal, read_only: true, no_copy: true, label: On Hand}
+    - {name: value_change, type: currency, read_only: true, no_copy: true, in_list: true, label: Stock Value Change}
+
+- name: StandardCostUpdate
+  label: Standard Cost Update
+  kind: document
+  module: inventory
+  submittable: true
+  company_scoped: true
+  numbering: {template: "STD-{FY}-{seq:4}", on: submit, date_field: posting_date}
+  description: "Sets items' standard cost for a company. Submitting it revalues what is on hand at the new standard and books the change."
+  fields:
+    - {name: company, type: link, to: Company, required: true, default_expr: "user.default_company", in_filter: true}
+    - {name: posting_date, type: date, required: true, default_expr: today, in_list: true}
+    - {name: items, type: table, of: StandardCostUpdateItem, required: true}
+    - {name: total_change, type: currency, read_only: true, no_copy: true, in_list: true}
+    - {name: remarks, type: text}
+  list: {columns: [number, posting_date, total_change], sort: posting_date desc}

@@ -1,5 +1,5 @@
 package: accounting
-version: 0.4.2
+version: 0.4.3
 label: Accounting
 description: Universal journal (append-only, balanced in the database), payments with open-item allocation, period close, financial reports.
 depends: [core, parties, products, project_records]
@@ -28,6 +28,12 @@ overlays:
       - {op: add_field, column: true, after: exchange_gain_loss_account, field: {name: retained_earnings_account, type: link, to: Account, link_filters: {is_group: false}}}
       - {op: add_field, column: true, after: retained_earnings_account, field: {name: opening_balance_account, type: link, to: Account, link_filters: {is_group: false}, description: Offset for opening stock and balances}}
       - {op: add_field, column: true, after: opening_balance_account, field: {name: overhead_absorbed_account, type: link, to: Account, link_filters: {is_group: false}, label: Manufacturing Overheads Absorbed Account}}
+      - {op: add_field, column: true, after: overhead_absorbed_account, field: {name: purchase_price_variance_account, type: link, to: Account, link_filters: {is_group: false},
+          description: "Standard cost: what a receipt or bill costs above or below the standard. Empty: the stock adjustment account"}}
+      - {op: add_field, column: true, after: purchase_price_variance_account, field: {name: production_variance_account, type: link, to: Account, link_filters: {is_group: false},
+          description: "Standard cost: what production costs above or below the output's standard. Empty: the stock adjustment account"}}
+      - {op: add_field, column: true, after: production_variance_account, field: {name: standard_cost_revaluation_account, type: link, to: Account, link_filters: {is_group: false},
+          description: "Standard cost: the change of stock value when a standard changes. Empty: the stock adjustment account"}}
       - {op: add_field, column: true, after: round_total_to, field: {name: tax_rounding, type: select, options: [Per Document, Per Line], default: Per Document,
           description: "Each tax worked out once on the document's lines together (EN 16931), or line by line and added up"}}
       - {op: add_field, column: true, after: overhead_absorbed_account, field: {name: parent_company, type: link, to: Company, label: Parent Company,

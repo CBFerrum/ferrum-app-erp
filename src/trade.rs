@@ -182,6 +182,8 @@ async fn post_line_stock(hc: &mut HookCtx<'_>, co: &Company, entity: &str, doc: 
             source_line: id(r, "id"),
             // Goods leaving a purchase go back to the supplier.
             unusable_batch_ok: entity.starts_with("Purchase"),
+            // Standard cost: what a receipt or bill costs above or below the standard.
+            variance_account: if entity.starts_with("Purchase") { co.account("purchase_price_variance_account") } else { None },
             ..Default::default()
         });
     }
@@ -273,6 +275,20 @@ async fn check_lines(hc: &mut HookCtx<'_>, doc: &Doc, account_field: Option<&str
 async fn is_fifo(hc: &mut HookCtx<'_>, item: Uuid) -> Result<bool> {
     let it = get(hc.kernel, hc.ctx, hc.tx, "Item", item).await?;
     Ok(s(&it, "valuation_method") == Some("FIFO"))
+}
+
+/// Where a purchase's price variance on `item` is booked: for a standard-cost item, the company's purchase price
+/// variance account when it has one; else the stock adjustment account.
+async fn price_variance_account(hc: &mut HookCtx<'_>, co: &Company, item: Option<Uuid>) -> Result<Uuid> {
+    if let Some(item) = item {
+        let it = get(hc.kernel, hc.ctx, hc.tx, "Item", item).await?;
+        if s(&it, "valuation_method") == Some(crate::stock::STANDARD)
+            && let Some(a) = co.account("purchase_price_variance_account")
+        {
+            return Ok(a);
+        }
+    }
+    co.require("stock_adjustment_account", "stock adjustment account")
 }
 
 /// The shipment an invoice line was made from, if any: (entity, document, line).
@@ -1387,7 +1403,7 @@ impl DocHook for InvoiceHook {
                     continue;
                 } else if stock && b(doc, "price_only") {
                     // A lower price for goods kept: a price variance, as on a receipt's bill.
-                    account = Some(co.require("stock_adjustment_account", "stock adjustment account")?);
+                    account = Some(price_variance_account(hc, &co, Some(item)).await?);
                 } else if stock {
                     if let (Some(pr), Some(pr_line)) = (id(r, "purchase_receipt"), id(r, "pr_line")) {
                         // Clear SRBNB at the receipt's value; the difference is a price variance.
@@ -1406,7 +1422,7 @@ impl DocHook for InvoiceHook {
                             entry.lines.push(Line::new(srbnb, srbnb_amount, &co.currency_code).remarks("SRBNB clearing"));
                             let variance = *base - srbnb_amount;
                             if !variance.is_zero() {
-                                let adj = co.require("stock_adjustment_account", "stock adjustment account")?;
+                                let adj = price_variance_account(hc, &co, Some(item)).await?;
                                 entry.lines.push(Line::new(adj, variance, &co.currency_code).remarks("Purchase price variance"));
                             }
                             continue;

@@ -45,6 +45,7 @@ pub mod scan;
 pub mod series;
 pub mod setup;
 pub mod shipping;
+pub mod standard_cost;
 pub mod stock;
 pub mod stock_entry;
 pub mod stored_value;
@@ -116,7 +117,9 @@ pub fn register(h: &mut HookRegistry) {
             .register("CarrierConnection", Arc::new(shipping::CarrierHook))
             .register("CarrierTemplate", Arc::new(shipping::TemplateHook))
             .register("CarrierShipment", Arc::new(shipping::ShipmentHook))
-            .register("Company", Arc::new(scan::ScanHook));
+            .register("Company", Arc::new(scan::ScanHook))
+            .register("StandardCostUpdate", Arc::new(standard_cost::StandardCostHook))
+            .register("Item", Arc::new(standard_cost::ItemValuationHook));
     });
     h.scoped(&only("manufacturing"), |h| {
         h.register("Bom", Arc::new(manufacturing::BomHook))
