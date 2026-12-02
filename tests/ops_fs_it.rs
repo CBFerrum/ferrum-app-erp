@@ -316,7 +316,7 @@ async fn scenario() {
     // question as the engine, as Field Service does. When the platform names the app on a query (PLATFORM-NEEDS, 2
     // Dec, ERP), flip the first assertion: the technician is then served through the use.
     assert!(available(&tech).await.is_err(), "the person's own context through the use reads no stock today (platform need)");
-    let engine = tech.clone().elevated();
+    let engine = ferrum_domain::util::elevated(&tech);
     let asked = available(&engine).await.expect("asked as the engine through the use");
     assert_eq!(asked.result["lines"][0]["qty"], json!("7"), "quantities only, through the use");
     assert!(!asked.result.to_string().contains("valuation") && asked.result["lines"][0].get("value").is_none(), "no cost: {:?}", asked.result);
