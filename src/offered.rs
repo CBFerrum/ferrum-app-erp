@@ -372,6 +372,13 @@ fn may(hc: &HookCtx<'_>, entity: &str, action: Action) -> Result<()> {
     if hc.ctx.is_system { Ok(()) } else { hc.ctx.require(entity, action).map(|_| ()) }
 }
 
+/// An app's call through its granted use leaves an audit entry on the record it made or changed, naming the app beside
+/// the person (the entry's actor); a direct call needs none (its own audit names the person).
+async fn told_app(hc: &mut HookCtx<'_>, entity: &str, record: Uuid, operation: &str) -> Result<()> {
+    let Some(app) = hc.ctx.app.clone() else { return Ok(()) };
+    ferrum_kernel::audit::record(hc.tx, hc.ctx, entity, record, "app_call", None, json!({"app": app, "operation": operation})).await
+}
+
 /// The company's default accounts an issue for another app's record may be charged to, by role.
 const CHARGE_TO: &[&str] = &["cogs_account", "stock_adjustment_account", "default_expense_account"];
 
@@ -440,6 +447,7 @@ async fn issue_stock(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result<
     // Read-only, so set by the engine: the record it is for.
     hc.kernel.set_values_tx(&sys(hc.ctx), hc.tx, "StockEntry", entry, refs.as_object().cloned().unwrap_or_default()).await?;
     let done = hc.kernel.submit_tx(&me, hc.tx, "StockEntry", entry, None).await?;
+    told_app(hc, "StockEntry", entry, "inventory.company.issue_stock").await?;
     let co = company(hc.kernel, &sys(hc.ctx), hc.tx, cid).await?;
     Ok(json!({"id": entry, "name": done.get("number"), "value": {"amount": done.get("total_amount"), "currency": co.currency_code}}))
 }
@@ -485,6 +493,7 @@ async fn draft_invoice(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Resul
     // field rule that drops a typed price for this person does not apply; the right was checked above.
     let made = hc.kernel.insert_tx(&crate::util::elevated(&me), hc.tx, "SalesInvoice", draft.as_object().cloned().unwrap_or_default()).await?;
     let inv = id(&made, "id").ok_or_else(|| Error::internal("an invoice without its id"))?;
+    told_app(hc, "SalesInvoice", inv, "selling.company.draft_invoice").await?;
     let code: Option<String> = sqlx::query_scalar("select code from e_currency where tenant_id = $1 and id = $2")
         .bind(hc.ctx.tenant)
         .bind(id(&made, "currency"))
@@ -503,7 +512,11 @@ async fn cancel_issue(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result
         return Err(Error::field("entry", "is not an issue made for another app's record in this company"));
     }
     let done = match doc.get("docstatus").and_then(Value::as_i64) {
-        Some(1) => hc.kernel.cancel_tx(&me, hc.tx, "StockEntry", entry, None).await?,
+        Some(1) => {
+            let done = hc.kernel.cancel_tx(&me, hc.tx, "StockEntry", entry, None).await?;
+            told_app(hc, "StockEntry", entry, "inventory.company.cancel_issue").await?;
+            done
+        }
         Some(2) => doc,
         _ => return Err(Error::field("entry", "is not submitted")),
     };

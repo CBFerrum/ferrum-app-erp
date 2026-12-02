@@ -198,9 +198,30 @@ async fn scenario() {
     assert_eq!(held().await, n("6"));
     let made = k.get(&admin, "StockEntry", uid(&by_use.result["id"]), false).await.unwrap();
     assert_eq!(made["created_by"], json!(user.to_string()), "the person is who acted: {made:?}");
+    // The audit names the app beside the person: an entry on the stock entry with the person as actor and the app.
+    let audited = |entry: Uuid, op: &'static str| {
+        let k = k.clone();
+        async move {
+            let mut tx = k.db.tenant_tx(tenant).await.unwrap();
+            let row: Option<(Option<Uuid>, Option<String>)> = sqlx::query_as(
+                "select actor, diff->>'app' from audit_event where tenant_id = $1 and entity = 'StockEntry' and record_id = $2 \
+                 and action = 'app_call' and diff->>'operation' = $3",
+            )
+            .bind(tenant)
+            .bind(entry)
+            .bind(op)
+            .fetch_optional(&mut *tx)
+            .await
+            .unwrap();
+            row
+        }
+    };
+    let by_use_id = uid(&by_use.result["id"]);
+    assert_eq!(audited(by_use_id, "inventory.company.issue_stock").await, Some((Some(user), Some("caller".into()))), "person and app audited");
     let back = Invocation::new("inventory.company.cancel_issue", json!({"id": cid, "params": {"entry": by_use.result["id"]}})).key("job-1-tech-back");
     call(&k, &vault, &tech, back).await.expect("and cancelled through the use");
     assert_eq!(held().await, n("7"));
+    assert_eq!(audited(by_use_id, "inventory.company.cancel_issue").await, Some((Some(user), Some("caller".into()))), "the cancel too");
     // Charged to the company's own cost of goods sold: that ledger and the stock ledger move by the valuation, and the
     // cancel moves them back; a role the company has no account for is refused by name.
     let cogs = Invocation::new(
@@ -290,7 +311,15 @@ async fn scenario() {
     let seen = available(&admin).await.expect("read");
     assert_eq!(seen.result["lines"][0]["qty"], json!("7"), "{:?}", seen.result);
     assert!(!seen.result.to_string().contains("valuation") && seen.result["lines"][0].get("value").is_none(), "no cost: {:?}", seen.result);
-    assert_eq!(available(&tech).await.expect("through the use").result["lines"][0]["qty"], json!("7"), "quantities only, through the use");
+    // A query through a use runs as the person (platform: `Kernel::call_tx` runs only a change as the use), so ERP
+    // cannot tell the technician's own context from a direct read and refuses it; the calling app asks that one
+    // question as the engine, as Field Service does. When the platform names the app on a query (PLATFORM-NEEDS, 2
+    // Dec, ERP), flip the first assertion: the technician is then served through the use.
+    assert!(available(&tech).await.is_err(), "the person's own context through the use reads no stock today (platform need)");
+    let engine = tech.clone().elevated();
+    let asked = available(&engine).await.expect("asked as the engine through the use");
+    assert_eq!(asked.result["lines"][0]["qty"], json!("7"), "quantities only, through the use");
+    assert!(!asked.result.to_string().contains("valuation") && asked.result["lines"][0].get("value").is_none(), "no cost: {:?}", asked.result);
     let direct = Invocation::new("inventory.company.stock_available", json!({"id": cid, "params": {"lines": [{"item": filter, "warehouse": stores}]}}));
     assert!(k.invoke(&seller, direct).await.is_err(), "a seller asking directly, who may not read stock entries, reads no stock");
 
@@ -381,6 +410,9 @@ async fn scenario() {
     .key("job-1-priced");
     let kept = call(&k, &vault, &tech, priced).await.expect("drafted for the technician");
     assert_eq!(dec(&kept.result["total"]["amount"]), n("22.5"), "2 x 12.50 less 10%: {:?}", kept.result);
+    let named = "select count(*)::numeric from audit_event where tenant_id = $1 and entity = 'SalesInvoice' and record_id = $2 \
+                 and action = 'app_call' and diff->>'app' = 'caller'";
+    assert_eq!(sql_n(named, uid(&kept.result["id"])).await, n("1"), "the draft's audit names the app");
     let bad = Invocation::new(
         "selling.company.draft_invoice",
         json!({"id": cid, "params": {"customer": globex, "reference": {"entity": "CallerJob", "id": job}, "lines": [{"description": "x", "qty": "1", "rate": "1", "discount_percent": "120"}]}}),
