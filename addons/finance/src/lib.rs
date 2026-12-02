@@ -19,6 +19,7 @@ mod dunning;
 pub mod payment_run;
 mod reports;
 mod revaluation;
+mod revenue;
 mod rules;
 mod statement;
 mod subscription;
@@ -129,7 +130,10 @@ pub fn register(h: &mut HookRegistry) {
         .register("DunningType", Arc::new(dunning::DunningTypeHook))
         .register("Dunning", Arc::new(dunning::DunningHook))
         .register("SubscriptionPlan", Arc::new(subscription::PlanHook))
-        .register("Subscription", Arc::new(subscription::SubscriptionHook));
+        .register("Subscription", Arc::new(subscription::SubscriptionHook))
+        .register("RevenueContract", Arc::new(revenue::ContractHook))
+        .register("SalesInvoice", Arc::new(revenue::InvoiceHook))
+        .register("Company", Arc::new(revenue::CompanyRun));
 }
 
 /// This app's reports.
@@ -148,6 +152,7 @@ pub async fn maintenance(k: &Kernel, tenant: uuid::Uuid) -> Result<()> {
         ("subscription", subscription::upkeep(k, &ctx).await),
         ("dunning", dunning::upkeep(k, &ctx).await),
         ("revaluation", revaluation::upkeep(k, &ctx).await),
+        ("revenue contracts", revenue::upkeep(k, &ctx).await),
     ] {
         if let Err(e) = outcome {
             tracing::warn!(%tenant, "{step} upkeep failed: {e}");

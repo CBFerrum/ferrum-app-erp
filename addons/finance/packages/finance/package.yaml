@@ -1,5 +1,5 @@
 package: finance
-version: 0.1.1
+version: 0.1.2
 label: Finance
 description: Budgets with commitment control, bank accounts, statement import and reconciliation, payment allocation, exchange revaluation, period closing, payment terms and schedules, dunning, subscriptions and advance allocation.
 depends: [accounting, selling, buying]
@@ -13,7 +13,7 @@ modules:
     # report:bank_reconciliation is not a report of the server's: the ERP interface answers that address
     # with the reconciliation workbench, so it shows in the sidebar beside the bank's records.
     items: [report:finance_overview, Budget, MonthlyDistribution, BankAccount, BankTransaction, BankFeedLine, StatementFormat, BankRule, PaymentRun, report:bank_reconciliation, PaymentAllocation, ExchangeRevaluation, PeriodClosingVoucher, PaymentTermsTemplate,
-            DunningType, Dunning, SubscriptionPlan, Subscription, report:budget_variance, report:bank_reconciliation_statement, report:cash_flow_forecast,
+            DunningType, Dunning, SubscriptionPlan, Subscription, RevenueContract, report:budget_variance, report:bank_reconciliation_statement, report:cash_flow_forecast,
             report:receivables_by_due_date, report:dunning_summary, report:subscription_metrics]
 
 roles:
@@ -35,6 +35,7 @@ roles:
       - {entity: Dunning, read: true, write: true, create: true, delete: true, submit: true, cancel: true, export: true}
       - {entity: SubscriptionPlan, read: true, write: true, create: true, delete: true}
       - {entity: Subscription, read: true, write: true, create: true, delete: true, export: true}
+      - {entity: RevenueContract, read: true, write: true, create: true, delete: true, submit: true, cancel: true, export: true}
   - name: Accounts User
     permissions:
       - {entity: Budget, read: true}
@@ -53,8 +54,20 @@ roles:
       - {entity: Dunning, read: true, write: true, create: true, delete: true}
       - {entity: SubscriptionPlan, read: true}
       - {entity: Subscription, read: true, write: true, create: true}
+      - {entity: RevenueContract, read: true, write: true, create: true}
 
 overlays:
+  - entity: SalesInvoiceItem
+    ops:
+      - {op: add_field, column: true, field: {name: fin_revenue_contract, type: link, to: RevenueContract, link_filters: {company: {from: parent.company}, customer: {from: parent.customer}, status: Active}, label: Revenue Contract,
+          description: "This line bills the contract: it books to the contract's liability, and revenue is recognised as the contract's obligations are satisfied"}}
+      - {op: add_field, field: {name: fin_own_income_account, type: link, to: Account, hidden: true, read_only: true, no_copy: true, label: Own Income Account}}
+  - entity: Company
+    ops:
+      - {op: add_action, action: {name: fin_recognise_contracts, label: Recognise Contract Revenue, permission: write,
+          params: [{name: through, type: date, label: Through, description: "Yesterday when empty"}],
+          contract: {effect: transactional_action, returns: {type: object, properties: {contracts: {type: integer}, recognised: {type: string}, left: {type: array, items: {type: string}}}},
+                     completion: "Every active revenue contract of the company is recognised through the day, each once; those that could not be are named in left, committed with this receipt"}}}
   - entity: SalesInvoice
     ops:
       - {op: add_field, after: due_date, field: {name: fin_payment_terms_template, type: link, to: PaymentTermsTemplate, label: Payment Terms Template}}
