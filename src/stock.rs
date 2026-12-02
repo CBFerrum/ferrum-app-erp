@@ -800,7 +800,7 @@ pub async fn set_standards(
             None => company.require("default_inventory_account", "default inventory account")?,
         };
         entry.lines.push(Line::new(account, delta, &company.currency_code));
-        entry.lines.push(Line::new(to, -delta, &company.currency_code).remarks("Change of standard cost".into()));
+        entry.lines.push(Line::new(to, -delta, &company.currency_code).remarks("Change of standard cost"));
     }
     if !entry.lines.is_empty() {
         entry.memo = Some("Stock revalued at the new standard cost".into());
