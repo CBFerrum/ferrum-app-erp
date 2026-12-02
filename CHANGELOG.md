@@ -1,5 +1,23 @@
 # Changelog
 
+## ERP 0.43.0: standard cost, revenue contracts (Finance 0.12.0), eleven countries as data
+
+- Standard cost (inventory 0.1.3, accounting 0.4.3): an item valued at Standard Cost keeps its stock at quantity times
+  the company's standard; what a document costs above or below it goes to the variance account the document names
+  (purchase price variance for purchases, subcontracting and landed cost: Stock Operations 0.3.4, Manufacturing
+  Operations 0.3.2; production variance for manufacture; else stock adjustment) and a cancel takes it back to the same
+  account. A Standard Cost Update sets standards and revalues what is on hand in one entry; it is never cancelled. An
+  item's method changes only with no stock. Accounts 5140 to 5160. docs/standard-cost.md.
+- Finance 0.12.0 (package 0.1.2): revenue contracts with performance obligations, the price allocated by standalone
+  prices, invoice lines on a contract booked to its liability, recognition over time, at a point and by progress, the
+  contract asset, prospective and catch-up changes, a company-wide run and a daily upkeep. docs/revenue-contracts.md.
+- Countries as data, each its own add-on 0.1.0: Turkey, South Africa, Switzerland, Israel, Egypt, Nigeria, Kenya, Chile,
+  Colombia, Argentina, Peru (rates by category and date, registration numbers with their check digits where the
+  authority publishes one, the reverse charge on services from abroad, a return of ERP's sums). Rates are the program's
+  table, not yet re-read from each authority.
+- Add-on routes without an Idempotency-Key get a key made for the request (they were refused at the gate). An app's
+  call of ERP's operations through its use is audited naming the app.
+
 ## ERP 0.42.0: the financial report designer (accounting 0.4.2)
 
 - A Financial Report Layout is a record: rows take accounts by number range (numbers compared as numbers when both
