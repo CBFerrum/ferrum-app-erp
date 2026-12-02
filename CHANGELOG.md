@@ -30,13 +30,16 @@
 - Stock Operations 0.3.3 (package 0.1.1): `make_variants` declares `attributes` as rows `{attribute, value}` (one a
   value; an attribute no row names takes all its values), which Commerce now sends; the older map is refused at the
   gate. The action has its contract.
+- Procurement 0.2.4 (package 0.1.2): `make_purchase_order`'s `items` (the lines, by id) is declared with `ask: false`
+  (Ferrum's declared-but-not-asked parameter): the gate checks its shape, agents and the API may give it, and the record
+  page still asks for the supplier alone.
+
+## ERP 0.41.2: a credit note leaves its order line as invoiced
+
 - A credit note no longer lowers its sales order line's billed quantity (since 0.37.0 every line of a return invoice
   carried its order link, not only drop-ship lines): `billed_qty` on the order line is what was invoiced, returns not
   netted, and the invoice line's `returned_qty` what came back, as Commerce's refunds read them. Drop-ship lines keep
   their sales order link.
-- Procurement 0.2.4 (package 0.1.2): `make_purchase_order`'s `items` (the lines, by id) is declared with `ask: false`
-  (Ferrum's declared-but-not-asked parameter): the gate checks its shape, agents and the API may give it, and the record
-  page still asks for the supplier alone.
 
 ## ERP 0.41.1 and Finance 0.11.2: lines posted without a rate, from every caller, told and listed
 
