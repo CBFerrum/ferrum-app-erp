@@ -199,8 +199,13 @@ async fn op(k: &Kernel, ctx: &Ctx, req: &SiteRequest, capability: &str, id: Opti
     }
 }
 
+/// An operation's parameters as `T`; a parameter the gate gives as null (declared, not sent) counts as not given.
 fn given<T: DeserializeOwned>(params: &Value) -> Result<T> {
-    serde_json::from_value(if params.is_null() { json!({}) } else { params.clone() }).map_err(|e| Error::invalid(format!("the parameters: {e}")))
+    let mut p = if params.is_null() { json!({}) } else { params.clone() };
+    if let Some(m) = p.as_object_mut() {
+        m.retain(|_, v| !v.is_null());
+    }
+    serde_json::from_value(p).map_err(|e| Error::invalid(format!("the parameters: {e}")))
 }
 
 /// The warehouse's operations (each a contracted action of its entity; `wms.<entity>.<action>`), with the roles each
