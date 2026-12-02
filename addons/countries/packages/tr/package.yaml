@@ -1,0 +1,51 @@
+package: tr
+version: 0.1.0
+label: "Turkey"
+description: "Turkey's KDV for ERP, described as data (data/tr.json, Value Added Tax Law No. 3065 (Katma Değer Vergisi Kanunu); the packet's table, not re-read from the authority on 2026-12-02). Rates by item category and date, exports at 0%, exempt supplies, the reverse charge on services from abroad and a return."
+depends: [selling, buying]
+field_prefix: tr_
+
+overlays:
+  - entity: Company
+    ops:
+      - {op: add_field, after: tax_id, field: {name: tr_vkn, type: data, label: "Tax Number (VKN or TCKN) (Turkey)", max_length: 30, description: "A 10-digit tax number (VKN) or an 11-digit identity number (TCKN); the shape is checked"}}
+      - {op: add_section, after: tax_id, section: {label: "Turkey KDV", collapsible: true, fields: [tr_vkn]}}
+  - entity: Customer
+    ops:
+      - {op: add_field, after: tax_id, field: {name: tr_vkn, type: data, label: "Tax Number (VKN or TCKN) (Turkey)", max_length: 30}}
+  - entity: Supplier
+    ops:
+      - {op: add_field, after: tax_id, field: {name: tr_vkn, type: data, label: "Tax Number (VKN or TCKN) (Turkey)", max_length: 30}}
+  - entity: Item
+    ops:
+      - {op: add_field, after: tax_rates, field: {name: tr_vat_category, type: select, label: "KDV Category", options: ["Standard", "Reduced", "Super Reduced", "Zero Rated", "Exempt", "Out of Scope"], default: "Standard",
+          description: "Zero Rated, Exempt or Out of Scope where KDV is not charged"}}
+      - {op: add_field, after: tr_vat_category, field: {name: tr_kind, type: select, label: "Goods or Services (Turkey)", options: [Goods, Services],
+          description: "Goods are taxed by where they go, services by where the customer is. Empty: goods when it is a stock item"}}
+
+seed:
+  - entity: TaxReturnDefinition
+    key: [definition_name]
+    records:
+      - definition_name: "Turkey KDV Return (No. 1)"
+        country: TR
+        frequency: Monthly
+        notes: "ERP's sums for the return from the tax ledger (Value Added Tax Law No. 3065 (Katma Değer Vergisi Kanunu)), not the authority's form numbering, which is not reproduced; rates from the packet's table, not re-read on 2026-12-02. Set the frequency to the period the company files for."
+        boxes:
+          - {code: "STD", label: "Standard-rated sales", kind: Sum, measure: Base, direction: Output, category: "Standard"}
+          - {code: "RED", label: "Reduced-rated sales", kind: Sum, measure: Base, direction: Output, category: "Reduced"}
+          - {code: "SRED", label: "Super Reduced-rated sales", kind: Sum, measure: Base, direction: Output, category: "Super Reduced"}
+          - {code: "ZR", label: "Zero-rated sales", kind: Sum, measure: Base, direction: Output, category: "Zero Rated"}
+          - {code: "EXP", label: "Exports", kind: Sum, measure: Base, direction: Output, category: "Export"}
+          - {code: "EXM", label: "Exempt sales", kind: Sum, measure: Base, direction: Output, category: "Exempt"}
+          - {code: "OUT_TAX", label: "Output tax at the standard rate", kind: Sum, measure: Tax, direction: Output, category: "Standard"}
+          - {code: "RED_TAX", label: "Output tax at the reduced rate", kind: Sum, measure: Tax, direction: Output, category: "Reduced"}
+          - {code: "SRED_TAX", label: "Output tax at the super reduced rate", kind: Sum, measure: Tax, direction: Output, category: "Super Reduced"}
+          - {code: "IN_BASE", label: "Standard-rated purchases", kind: Sum, measure: Base, direction: Input, category: "Standard", reverse_charge: "No"}
+          - {code: "RC", label: "Services from abroad, reverse-charged", kind: Sum, measure: Base, direction: Input, reverse_charge: "Yes"}
+          - {code: "IN_TAX", label: "Input tax on standard-rated purchases", kind: Sum, measure: Tax, direction: Input, category: "Standard", reverse_charge: "No"}
+          - {code: "RC_TAX", label: "Tax on services from abroad", kind: Sum, measure: Tax, direction: Input, reverse_charge: "Yes"}
+          - {code: "OUTPUT", label: "Output tax (with the reverse charge)", kind: Formula, formula: "OUT_TAX + RED_TAX + SRED_TAX + RC_TAX"}
+          - {code: "INPUT", label: "Input tax (with the reverse charge)", kind: Formula, formula: "IN_TAX + RC_TAX"}
+          - {code: "PAYABLE", label: "Tax payable", kind: Formula, formula: "max(OUT_TAX + RED_TAX + SRED_TAX + RC_TAX - IN_TAX - RC_TAX, 0)"}
+          - {code: "REFUNDABLE", label: "Tax refundable", kind: Formula, formula: "max(IN_TAX - OUT_TAX - RED_TAX - SRED_TAX, 0)"}

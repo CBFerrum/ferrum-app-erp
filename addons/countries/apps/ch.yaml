@@ -1,0 +1,12 @@
+# ERP's add-on for Switzerland, described as data (data/ch.json, docs/countries.md): MWST by item category and date, exports at 0%, exempt supplies, the reverse charge on services from abroad and a return.
+id: ch
+name: "Switzerland"
+version: 0.1.0
+publisher: cbferrum
+summary: "MWST at 8.1% and its other rates, exports at 0%, exempt supplies and the MWST return for ERP in Switzerland"
+categories: [finance]
+runtime: native
+platform: ">=0.4.0, <0.5"
+requires: {erp: ">=0.22"}
+parent: erp
+packages: [ch]

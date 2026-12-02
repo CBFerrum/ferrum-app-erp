@@ -1,0 +1,97 @@
+{
+  "sources": {
+    "read_on": "2026-12-02",
+    "act": "Federal Act on Value Added Tax of 12 June 2009 (MWSTG, SR 641.20): not re-read on the day; the rates, dates and number rule are the packet's table (gapclose/packets/erp-7), from the owner's knowledge",
+    "not_confirmed": "Rates, effective dates, the article numbers and the return's lines were not read again from the tax authority on 2026-12-02. The return's layout is ERP's own sums, not the authority's form numbering."
+  },
+  "country": "CH",
+  "rows": [
+    {
+      "label": "MWST",
+      "sales": "2131",
+      "purchases": "1151",
+      "self_assessed": null
+    }
+  ],
+  "rates": [
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2018-01-01",
+      "rate": "7.7"
+    },
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2024-01-01",
+      "rate": "8.1"
+    },
+    {
+      "category": "Reduced",
+      "row": 0,
+      "from": "2018-01-01",
+      "rate": "2.5"
+    },
+    {
+      "category": "Reduced",
+      "row": 0,
+      "from": "2024-01-01",
+      "rate": "2.6"
+    },
+    {
+      "category": "Accommodation",
+      "row": 0,
+      "from": "2018-01-01",
+      "rate": "3.7"
+    },
+    {
+      "category": "Accommodation",
+      "row": 0,
+      "from": "2024-01-01",
+      "rate": "3.8"
+    }
+  ],
+  "category_field": "ch_vat_category",
+  "default_category": "Standard",
+  "kind_field": "ch_kind",
+  "number_field": "ch_uid",
+  "number": {
+    "strip": " .-/",
+    "drop": [
+      "MWST",
+      "TVA",
+      "IVA"
+    ],
+    "prefix": "CHE",
+    "shapes": [
+      "999999999"
+    ],
+    "checks": [
+      {
+        "weights": [
+          5,
+          4,
+          3,
+          2,
+          7,
+          6,
+          5,
+          4
+        ],
+        "from": "left",
+        "modulus": 11,
+        "result": "complement",
+        "map": {
+          "11": "0"
+        },
+        "at": -1
+      }
+    ]
+  },
+  "number_hint": "CHE and 9 digits, the last a check digit (CHE-123.456.788)",
+  "export_reason": "Export: no MWST (MWSTG, article 23)",
+  "exempt_reason": "Exempt from MWST (MWSTG, article 21)",
+  "reverse_charge": "always",
+  "simplified": null,
+  "accounts": []
+}

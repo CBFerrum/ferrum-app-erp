@@ -1,0 +1,49 @@
+package: za
+version: 0.1.0
+label: "South Africa"
+description: "South Africa's VAT for ERP, described as data (data/za.json, Value-Added Tax Act 89 of 1991; the packet's table, not re-read from the authority on 2026-12-02). Rates by item category and date, exports at 0%, exempt supplies, the reverse charge on services from abroad and a return."
+depends: [selling, buying]
+field_prefix: za_
+
+overlays:
+  - entity: Company
+    ops:
+      - {op: add_field, after: tax_id, field: {name: za_vat_no, type: data, label: "VAT Number (South Africa)", max_length: 30, description: "A 10-digit VAT number starting with 4"}}
+      - {op: add_field, after: za_vat_no, field: {name: za_imported_services, type: check, label: "Declares VAT on imported services",
+          description: "Imported services used for supplies that are not taxable are declared by the buyer (Value-Added Tax Act 89 of 1991, section 7(1)(c))"}}
+      - {op: add_section, after: tax_id, section: {label: "South Africa VAT", collapsible: true, fields: [za_vat_no, za_imported_services]}}
+  - entity: Customer
+    ops:
+      - {op: add_field, after: tax_id, field: {name: za_vat_no, type: data, label: "VAT Number (South Africa)", max_length: 30}}
+  - entity: Supplier
+    ops:
+      - {op: add_field, after: tax_id, field: {name: za_vat_no, type: data, label: "VAT Number (South Africa)", max_length: 30}}
+  - entity: Item
+    ops:
+      - {op: add_field, after: tax_rates, field: {name: za_vat_category, type: select, label: "VAT Category", options: ["Standard", "Zero Rated", "Exempt", "Out of Scope"], default: "Standard",
+          description: "Zero Rated, Exempt or Out of Scope where VAT is not charged"}}
+      - {op: add_field, after: za_vat_category, field: {name: za_kind, type: select, label: "Goods or Services (South Africa)", options: [Goods, Services],
+          description: "Goods are taxed by where they go, services by where the customer is. Empty: goods when it is a stock item"}}
+
+seed:
+  - entity: TaxReturnDefinition
+    key: [definition_name]
+    records:
+      - definition_name: "South Africa VAT201"
+        country: ZA
+        frequency: Bi-monthly
+        notes: "ERP's sums for the return from the tax ledger (Value-Added Tax Act 89 of 1991), not the authority's form numbering, which is not reproduced; rates from the packet's table, not re-read on 2026-12-02. Set the frequency to the period the company files for."
+        boxes:
+          - {code: "STD", label: "Standard-rated sales", kind: Sum, measure: Base, direction: Output, category: "Standard"}
+          - {code: "ZR", label: "Zero-rated sales", kind: Sum, measure: Base, direction: Output, category: "Zero Rated"}
+          - {code: "EXP", label: "Exports", kind: Sum, measure: Base, direction: Output, category: "Export"}
+          - {code: "EXM", label: "Exempt sales", kind: Sum, measure: Base, direction: Output, category: "Exempt"}
+          - {code: "OUT_TAX", label: "Output tax at the standard rate", kind: Sum, measure: Tax, direction: Output, category: "Standard"}
+          - {code: "IN_BASE", label: "Standard-rated purchases", kind: Sum, measure: Base, direction: Input, category: "Standard", reverse_charge: "No"}
+          - {code: "RC", label: "Services from abroad, reverse-charged", kind: Sum, measure: Base, direction: Input, reverse_charge: "Yes"}
+          - {code: "IN_TAX", label: "Input tax on standard-rated purchases", kind: Sum, measure: Tax, direction: Input, category: "Standard", reverse_charge: "No"}
+          - {code: "RC_TAX", label: "Tax on services from abroad", kind: Sum, measure: Tax, direction: Input, reverse_charge: "Yes"}
+          - {code: "OUTPUT", label: "Output tax (with the reverse charge)", kind: Formula, formula: "OUT_TAX + RC_TAX"}
+          - {code: "INPUT", label: "Input tax (with the reverse charge)", kind: Formula, formula: "IN_TAX + RC_TAX"}
+          - {code: "PAYABLE", label: "Tax payable", kind: Formula, formula: "max(OUT_TAX + RC_TAX - IN_TAX - RC_TAX, 0)"}
+          - {code: "REFUNDABLE", label: "Tax refundable", kind: Formula, formula: "max(IN_TAX - OUT_TAX, 0)"}

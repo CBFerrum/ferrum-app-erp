@@ -1,0 +1,70 @@
+{
+  "sources": {
+    "read_on": "2026-12-02",
+    "act": "Value Added Tax Law, 5736-1975: not re-read on the day; the rates, dates and number rule are the packet's table (gapclose/packets/erp-7), from the owner's knowledge",
+    "not_confirmed": "Rates, effective dates, the article numbers and the return's lines were not read again from the tax authority on 2026-12-02. The return's layout is ERP's own sums, not the authority's form numbering."
+  },
+  "country": "IL",
+  "rows": [
+    {
+      "label": "VAT",
+      "sales": "2131",
+      "purchases": "1151",
+      "self_assessed": null
+    }
+  ],
+  "rates": [
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2015-10-01",
+      "rate": "17"
+    },
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2025-01-01",
+      "rate": "18"
+    }
+  ],
+  "category_field": "il_vat_category",
+  "default_category": "Standard",
+  "kind_field": "il_kind",
+  "number_field": "il_vat_no",
+  "number": {
+    "strip": " .-/",
+    "drop": [],
+    "prefix": null,
+    "shapes": [
+      "999999999"
+    ],
+    "checks": [
+      {
+        "weights": [
+          1,
+          2,
+          1,
+          2,
+          1,
+          2,
+          1,
+          2
+        ],
+        "from": "left",
+        "fold": true,
+        "modulus": 10,
+        "result": "complement",
+        "map": {
+          "10": "0"
+        },
+        "at": -1
+      }
+    ]
+  },
+  "number_hint": "9 digits, the last a check digit",
+  "export_reason": "Export: VAT at 0% (Value Added Tax Law, 5736-1975, section 30)",
+  "exempt_reason": "Exempt from VAT (Value Added Tax Law, 5736-1975, section 31)",
+  "reverse_charge": "always",
+  "simplified": null,
+  "accounts": []
+}

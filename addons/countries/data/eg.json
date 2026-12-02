@@ -1,0 +1,49 @@
+{
+  "sources": {
+    "read_on": "2026-12-02",
+    "act": "Value Added Tax Law No. 67 of 2016: not re-read on the day; the rates, dates and number rule are the packet's table (gapclose/packets/erp-7), from the owner's knowledge",
+    "not_confirmed": "Rates, effective dates, the article numbers and the return's lines were not read again from the tax authority on 2026-12-02. The return's layout is ERP's own sums, not the authority's form numbering."
+  },
+  "country": "EG",
+  "rows": [
+    {
+      "label": "VAT",
+      "sales": "2131",
+      "purchases": "1151",
+      "self_assessed": null
+    }
+  ],
+  "rates": [
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2016-09-08",
+      "rate": "13"
+    },
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2017-07-01",
+      "rate": "14"
+    }
+  ],
+  "category_field": "eg_vat_category",
+  "default_category": "Standard",
+  "kind_field": "eg_kind",
+  "number_field": "eg_tax_no",
+  "number": {
+    "strip": " .-/",
+    "drop": [],
+    "prefix": null,
+    "shapes": [
+      "999999999"
+    ],
+    "checks": []
+  },
+  "number_hint": "a 9-digit tax registration number",
+  "export_reason": "Export: VAT at 0% (Value Added Tax Law No. 67 of 2016, article 2)",
+  "exempt_reason": "Exempt from VAT (Value Added Tax Law No. 67 of 2016, article 23 and its schedule)",
+  "reverse_charge": "always",
+  "simplified": null,
+  "accounts": []
+}

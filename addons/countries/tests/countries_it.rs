@@ -42,8 +42,11 @@ macro_rules! each_app {
     ($f:ident) => {
         $f!(ferrum_countries::ae);
         $f!(ferrum_countries::au);
+        $f!(ferrum_countries::ch);
         $f!(ferrum_countries::cn);
+        $f!(ferrum_countries::eg);
         $f!(ferrum_countries::id);
+        $f!(ferrum_countries::il);
         $f!(ferrum_countries::jp);
         $f!(ferrum_countries::kr);
         $f!(ferrum_countries::mx);
@@ -53,7 +56,9 @@ macro_rules! each_app {
         $f!(ferrum_countries::sa);
         $f!(ferrum_countries::sg);
         $f!(ferrum_countries::th);
+        $f!(ferrum_countries::tr);
         $f!(ferrum_countries::vn);
+        $f!(ferrum_countries::za);
     };
 }
 
@@ -371,7 +376,22 @@ fn cases() -> Vec<Case> {
         10,
         &[("STD", 100), ("EXP", 100), ("OUT_TAX", 10), ("IN_TAX", 10), ("RC", 100), ("RC_TAX", 10), ("PAYABLE", 0), ("REFUNDABLE", 0)],
     ));
-    for code in ["sg", "my", "id", "th", "ph", "vn", "sa", "nz", "jp", "cn", "kr"] {
+    // erp-7: four more countries as data (Switzerland's 8.1% gives no whole tax on 100: its rates and numbers are its
+    // unit test's). South Africa's company declares VAT on imported services; the others always reverse-charge.
+    for (code, cc, currency, number, company, report, rate) in [
+        ("tr", "TR", "TRY", "1234567890", json!({}), "Turkey KDV Return (No. 1)", 20),
+        ("za", "ZA", "ZAR", "4123456789", json!({"za_imported_services": true}), "South Africa VAT201", 15),
+        ("il", "IL", "ILS", "123456782", json!({}), "Israel VAT Periodic Report", 18),
+        ("eg", "EG", "EGP", "123456789", json!({}), "Egypt VAT Return", 14),
+    ] {
+        let boxes: &'static [(&'static str, i64)] = Box::leak(
+            vec![("STD", 100), ("EXP", 100), ("OUT_TAX", rate), ("IN_TAX", rate), ("RC", 100), ("RC_TAX", rate), ("PAYABLE", 0), ("REFUNDABLE", 0)]
+                .into_boxed_slice(),
+        );
+        let name = ferrum_domain::countries::name_of(cc).expect("the country's name");
+        all.push(c(code, name, currency, number, None, None, company, report, rate, rate, rate, boxes));
+    }
+    for code in ["sg", "my", "id", "th", "ph", "vn", "sa", "nz", "jp", "cn", "kr", "tr", "za", "il", "eg"] {
         all.iter_mut().find(|c| c.code == code).unwrap().definition = true;
     }
     for (code, buyer, expect) in pint {

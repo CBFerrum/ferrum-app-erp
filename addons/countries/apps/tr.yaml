@@ -1,0 +1,12 @@
+# ERP's add-on for Turkey, described as data (data/tr.json, docs/countries.md): KDV by item category and date, exports at 0%, exempt supplies, the reverse charge on services from abroad and a return.
+id: tr
+name: "Turkey"
+version: 0.1.0
+publisher: cbferrum
+summary: "KDV at 20% and its other rates, exports at 0%, exempt supplies and the KDV return for ERP in Turkey"
+categories: [finance]
+runtime: native
+platform: ">=0.4.0, <0.5"
+requires: {erp: ">=0.22"}
+parent: erp
+packages: [tr]

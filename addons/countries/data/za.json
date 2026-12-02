@@ -1,0 +1,51 @@
+{
+  "sources": {
+    "read_on": "2026-12-02",
+    "act": "Value-Added Tax Act 89 of 1991: not re-read on the day; the rates, dates and number rule are the packet's table (gapclose/packets/erp-7), from the owner's knowledge",
+    "not_confirmed": "Rates, effective dates, the article numbers and the return's lines were not read again from the tax authority on 2026-12-02. The return's layout is ERP's own sums, not the authority's form numbering."
+  },
+  "country": "ZA",
+  "rows": [
+    {
+      "label": "VAT",
+      "sales": "2131",
+      "purchases": "1151",
+      "self_assessed": null
+    }
+  ],
+  "rates": [
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "1993-04-07",
+      "rate": "14"
+    },
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2018-04-01",
+      "rate": "15"
+    }
+  ],
+  "category_field": "za_vat_category",
+  "default_category": "Standard",
+  "kind_field": "za_kind",
+  "number_field": "za_vat_no",
+  "number": {
+    "strip": " .-/",
+    "drop": [],
+    "prefix": null,
+    "shapes": [
+      "4999999999"
+    ],
+    "checks": []
+  },
+  "number_hint": "a 10-digit VAT number starting with 4",
+  "export_reason": "Export: VAT at 0% (Value-Added Tax Act 89 of 1991, section 11(1)(a))",
+  "exempt_reason": "Exempt from VAT (Value-Added Tax Act 89 of 1991, section 12)",
+  "reverse_charge": {
+    "when": "za_imported_services"
+  },
+  "simplified": null,
+  "accounts": []
+}

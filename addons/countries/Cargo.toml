@@ -1,6 +1,6 @@
 [package]
 name = "ferrum-countries"
-description = "Countries for Ferrum ERP whose VAT or GST works the common way, each its own app on one engine: Singapore, Malaysia, Indonesia, Thailand, the Philippines, Vietnam, Saudi Arabia, the United Arab Emirates, Australia, New Zealand, Japan, Mexico and China"
+description = "Countries for Ferrum ERP whose VAT or GST works the common way, each its own app on one engine: Singapore, Malaysia, Indonesia, Thailand, the Philippines, Vietnam, Saudi Arabia, the United Arab Emirates, Australia, New Zealand, Japan, Mexico, China, South Korea, Turkey, South Africa, Switzerland, Israel and Egypt"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

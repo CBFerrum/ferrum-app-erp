@@ -1,0 +1,68 @@
+{
+  "sources": {
+    "read_on": "2026-12-02",
+    "act": "Value Added Tax Law No. 3065 (Katma Değer Vergisi Kanunu): not re-read on the day; the rates, dates and number rule are the packet's table (gapclose/packets/erp-7), from the owner's knowledge",
+    "not_confirmed": "Rates, effective dates, the article numbers and the return's lines were not read again from the tax authority on 2026-12-02. The return's layout is ERP's own sums, not the authority's form numbering."
+  },
+  "country": "TR",
+  "rows": [
+    {
+      "label": "KDV",
+      "sales": "2131",
+      "purchases": "1151",
+      "self_assessed": null
+    }
+  ],
+  "rates": [
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2001-05-15",
+      "rate": "18"
+    },
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2023-07-10",
+      "rate": "20"
+    },
+    {
+      "category": "Reduced",
+      "row": 0,
+      "from": "2001-05-15",
+      "rate": "8"
+    },
+    {
+      "category": "Reduced",
+      "row": 0,
+      "from": "2023-07-10",
+      "rate": "10"
+    },
+    {
+      "category": "Super Reduced",
+      "row": 0,
+      "from": "2001-05-15",
+      "rate": "1"
+    }
+  ],
+  "category_field": "tr_vat_category",
+  "default_category": "Standard",
+  "kind_field": "tr_kind",
+  "number_field": "tr_vkn",
+  "number": {
+    "strip": " .-/",
+    "drop": [],
+    "prefix": null,
+    "shapes": [
+      "9999999999",
+      "99999999999"
+    ],
+    "checks": []
+  },
+  "number_hint": "a 10-digit tax number (VKN) or an 11-digit identity number (TCKN); the shape is checked",
+  "export_reason": "Export: KDV at 0% (Value Added Tax Law No. 3065, article 11)",
+  "exempt_reason": "Exempt from KDV (Value Added Tax Law No. 3065, articles 13 to 17)",
+  "reverse_charge": "always",
+  "simplified": null,
+  "accounts": []
+}

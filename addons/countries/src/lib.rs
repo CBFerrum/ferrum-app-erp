@@ -126,6 +126,62 @@ mod tests {
         assert_eq!(kr.number.normal("123-45-6789"), None);
     }
 
+    /// The standard rate on a day, as text.
+    fn rate(c: &super::engine::Country, category: &str, on: &str) -> Option<String> {
+        c.rate(category, on).map(|(_, r)| r.normalize().to_string())
+    }
+
+    #[test]
+    fn turkey_rates_and_numbers() {
+        let tr = *super::r#tr::COUNTRY;
+        assert_eq!((rate(tr, "Standard", "2023-07-09"), rate(tr, "Standard", "2023-07-10")), (Some("18".into()), Some("20".into())));
+        assert_eq!((rate(tr, "Reduced", "2023-07-09"), rate(tr, "Reduced", "2023-07-10")), (Some("8".into()), Some("10".into())));
+        assert_eq!(rate(tr, "Super Reduced", "2026-01-01"), Some("1".into()));
+        assert_eq!(tr.number.normal("123 456 7890").as_deref(), Some("1234567890"));
+        assert_eq!(tr.number.normal("12345678901").as_deref(), Some("12345678901"), "an identity number (TCKN)");
+        assert_eq!(tr.number.normal("123456789"), None);
+    }
+
+    #[test]
+    fn south_africa_rates_and_numbers() {
+        let za = *super::r#za::COUNTRY;
+        assert_eq!((rate(za, "Standard", "2018-03-31"), rate(za, "Standard", "2018-04-01")), (Some("14".into()), Some("15".into())));
+        assert_eq!(za.number.normal("4123456789").as_deref(), Some("4123456789"));
+        assert_eq!(za.number.normal("4 220 123 456").as_deref(), Some("4220123456"));
+        assert_eq!(za.number.normal("5123456789"), None, "starts with 4");
+    }
+
+    #[test]
+    fn switzerland_rates_and_numbers() {
+        let ch = *super::r#ch::COUNTRY;
+        assert_eq!((rate(ch, "Standard", "2023-12-31"), rate(ch, "Standard", "2024-01-01")), (Some("7.7".into()), Some("8.1".into())));
+        assert_eq!((rate(ch, "Reduced", "2023-12-31"), rate(ch, "Reduced", "2024-01-01")), (Some("2.5".into()), Some("2.6".into())));
+        assert_eq!((rate(ch, "Accommodation", "2023-12-31"), rate(ch, "Accommodation", "2024-01-01")), (Some("3.7".into()), Some("3.8".into())));
+        // 1·5 + 2·4 + 3·3 + 4·2 + 5·7 + 6·6 + 7·5 + 8·4 = 168; 168 mod 11 = 3; 11 − 3 = 8.
+        assert_eq!(ch.number.normal("CHE-123.456.788 MWST").as_deref(), Some("CHE123456788"));
+        // 1·5 + 1·4 + 6·3 + 2·2 + 8·7 + 1·6 + 7·5 + 1·4 = 132; 132 mod 11 = 0; 11 − 0 = 11, written 0.
+        assert_eq!(ch.number.normal("CHE-116.281.710").as_deref(), Some("CHE116281710"));
+        assert_eq!(ch.number.normal("CHE-123.456.789"), None, "the wrong check digit");
+    }
+
+    #[test]
+    fn israel_rates_and_numbers() {
+        let il = *super::r#il::COUNTRY;
+        assert_eq!((rate(il, "Standard", "2024-12-31"), rate(il, "Standard", "2025-01-01")), (Some("17".into()), Some("18".into())));
+        // 1 4 3 8 5 12→3 7 16→7 = 1+4+3+8+5+3+7+7 = 38; 38 mod 10 = 8; 10 − 8 = 2.
+        assert_eq!(il.number.normal("12-345678-2").as_deref(), Some("123456782"));
+        assert_eq!(il.number.normal("512345679").as_deref(), Some("512345679"));
+        assert_eq!(il.number.normal("123456789"), None);
+    }
+
+    #[test]
+    fn egypt_rates_and_numbers() {
+        let eg = *super::r#eg::COUNTRY;
+        assert_eq!((rate(eg, "Standard", "2017-06-30"), rate(eg, "Standard", "2017-07-01")), (Some("13".into()), Some("14".into())));
+        assert_eq!(eg.number.normal("123-456-789").as_deref(), Some("123456789"));
+        assert_eq!(eg.number.normal("12345678"), None);
+    }
+
     #[test]
     fn every_package_fits_erp_and_offers_its_categories() {
         for (code, country) in super::all() {

@@ -1,0 +1,12 @@
+# ERP's add-on for South Africa, described as data (data/za.json, docs/countries.md): VAT by item category and date, exports at 0%, exempt supplies, the reverse charge on services from abroad and a return.
+id: za
+name: "South Africa"
+version: 0.1.0
+publisher: cbferrum
+summary: "VAT at 15% and its other rates, exports at 0%, exempt supplies and the VAT return for ERP in South Africa"
+categories: [finance]
+runtime: native
+platform: ">=0.4.0, <0.5"
+requires: {erp: ">=0.22"}
+parent: erp
+packages: [za]
