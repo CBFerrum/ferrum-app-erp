@@ -1,0 +1,77 @@
+{
+  "sources": {
+    "read_on": "2026-12-02",
+    "act": "Ley de Impuesto al Valor Agregado (t.o. 1997, Decreto 280/97): not re-read on the day; rates, dates and the number rule are the packet's table (gapclose/packets/erp-8) and the check digit as the authority's rule is commonly published",
+    "not_confirmed": "Rates, effective dates, article numbers and the return's lines were not read again from the tax authority on 2026-12-02. The return's layout is ERP's own sums, not the authority's form numbering."
+  },
+  "country": "AR",
+  "rows": [
+    {
+      "label": "IVA",
+      "sales": "2131",
+      "purchases": "1151",
+      "self_assessed": null
+    }
+  ],
+  "rates": [
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "1995-04-01",
+      "rate": "21"
+    },
+    {
+      "category": "Reduced",
+      "row": 0,
+      "from": "1995-04-01",
+      "rate": "10.5"
+    },
+    {
+      "category": "Increased",
+      "row": 0,
+      "from": "1995-04-01",
+      "rate": "27"
+    }
+  ],
+  "category_field": "ar_vat_category",
+  "default_category": "Standard",
+  "kind_field": "ar_kind",
+  "number_field": "ar_cuit",
+  "number": {
+    "strip": " .-/",
+    "drop": [],
+    "prefix": null,
+    "shapes": [
+      "99999999999"
+    ],
+    "checks": [
+      {
+        "weights": [
+          5,
+          4,
+          3,
+          2,
+          7,
+          6,
+          5,
+          4,
+          3,
+          2
+        ],
+        "from": "left",
+        "modulus": 11,
+        "result": "complement",
+        "map": {
+          "11": "0"
+        },
+        "at": -1
+      }
+    ]
+  },
+  "number_hint": "11 digits, the last a check digit (20-12345678-6)",
+  "export_reason": "Export: IVA at 0% (Ley de IVA, article 8)",
+  "exempt_reason": "Exempt from IVA (Ley de IVA, article 7)",
+  "reverse_charge": "always",
+  "simplified": null,
+  "accounts": []
+}

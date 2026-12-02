@@ -1,0 +1,12 @@
+# ERP's add-on for Nigeria, described as data (data/ng.json, docs/countries.md): VAT by item category and date, exports at 0%, exempt supplies, the reverse charge on services from abroad and a return.
+id: ng
+name: "Nigeria"
+version: 0.1.0
+publisher: cbferrum
+summary: "VAT at 7.5%, exports at 0%, exempt supplies and the VAT return for ERP in Nigeria"
+categories: [finance]
+runtime: native
+platform: ">=0.4.0, <0.5"
+requires: {erp: ">=0.22"}
+parent: erp
+packages: [ng]

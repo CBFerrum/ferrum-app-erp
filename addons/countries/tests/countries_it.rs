@@ -41,17 +41,23 @@ fn uid(doc: &Doc) -> Uuid {
 macro_rules! each_app {
     ($f:ident) => {
         $f!(ferrum_countries::ae);
+        $f!(ferrum_countries::ar);
         $f!(ferrum_countries::au);
         $f!(ferrum_countries::ch);
+        $f!(ferrum_countries::cl);
         $f!(ferrum_countries::cn);
+        $f!(ferrum_countries::co);
         $f!(ferrum_countries::eg);
         $f!(ferrum_countries::id);
         $f!(ferrum_countries::il);
         $f!(ferrum_countries::jp);
+        $f!(ferrum_countries::ke);
         $f!(ferrum_countries::kr);
         $f!(ferrum_countries::mx);
         $f!(ferrum_countries::my);
+        $f!(ferrum_countries::ng);
         $f!(ferrum_countries::nz);
+        $f!(ferrum_countries::pe);
         $f!(ferrum_countries::ph);
         $f!(ferrum_countries::sa);
         $f!(ferrum_countries::sg);
@@ -383,6 +389,12 @@ fn cases() -> Vec<Case> {
         ("za", "ZA", "ZAR", "4123456789", json!({"za_imported_services": true}), "South Africa VAT201", 15),
         ("il", "IL", "ILS", "123456782", json!({}), "Israel VAT Periodic Report", 18),
         ("eg", "EG", "EGP", "123456789", json!({}), "Egypt VAT Return", 14),
+        // erp-8 (Nigeria's 7.5% gives no whole tax on 100: its rates and numbers are its unit test's).
+        ("ke", "KE", "KES", "P051234567X", json!({}), "Kenya VAT Return (VAT3)", 16),
+        ("cl", "CL", "CLP", "12.345.678-5", json!({}), "Chile Formulario 29 (IVA)", 19),
+        ("co", "CO", "COP", "900.123.456-8", json!({}), "Colombia IVA (Formulario 300)", 19),
+        ("ar", "AR", "ARS", "20-12345678-6", json!({}), "Argentina IVA (F. 2002)", 21),
+        ("pe", "PE", "PEN", "20100123453", json!({}), "Peru IGV (Formulario 621)", 18),
     ] {
         let boxes: &'static [(&'static str, i64)] = Box::leak(
             vec![("STD", 100), ("EXP", 100), ("OUT_TAX", rate), ("IN_TAX", rate), ("RC", 100), ("RC_TAX", rate), ("PAYABLE", 0), ("REFUNDABLE", 0)]
@@ -391,7 +403,7 @@ fn cases() -> Vec<Case> {
         let name = ferrum_domain::countries::name_of(cc).expect("the country's name");
         all.push(c(code, name, currency, number, None, None, company, report, rate, rate, rate, boxes));
     }
-    for code in ["sg", "my", "id", "th", "ph", "vn", "sa", "nz", "jp", "cn", "kr", "tr", "za", "il", "eg"] {
+    for code in ["sg", "my", "id", "th", "ph", "vn", "sa", "nz", "jp", "cn", "kr", "tr", "za", "il", "eg", "ke", "cl", "co", "ar", "pe"] {
         all.iter_mut().find(|c| c.code == code).unwrap().definition = true;
     }
     for (code, buyer, expect) in pint {

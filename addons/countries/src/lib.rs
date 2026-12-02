@@ -183,6 +183,69 @@ mod tests {
     }
 
     #[test]
+    fn nigeria_rates_and_numbers() {
+        let ng = *super::r#ng::COUNTRY;
+        assert_eq!((rate(ng, "Standard", "2020-01-31"), rate(ng, "Standard", "2020-02-01")), (Some("5".into()), Some("7.5".into())));
+        assert_eq!(ng.number.normal("12345678-0001").as_deref(), Some("123456780001"));
+        assert_eq!(ng.number.normal("1234567890").as_deref(), Some("1234567890"));
+        assert_eq!(ng.number.normal("12345"), None);
+    }
+
+    #[test]
+    fn kenya_rates_and_numbers() {
+        let ke = *super::r#ke::COUNTRY;
+        assert_eq!(
+            (rate(ke, "Standard", "2020-03-31"), rate(ke, "Standard", "2020-04-01"), rate(ke, "Standard", "2021-01-01")),
+            (Some("16".into()), Some("14".into()), Some("16".into()))
+        );
+        assert_eq!(ke.number.normal("p051234567x").as_deref(), Some("P051234567X"));
+        assert_eq!(ke.number.normal("P0512345678"), None);
+    }
+
+    #[test]
+    fn chile_rates_and_numbers() {
+        let cl = *super::r#cl::COUNTRY;
+        assert_eq!(rate(cl, "Standard", "2026-01-01"), Some("19".into()));
+        // From the right 8·2 + 7·3 + 6·4 + 5·5 + 4·6 + 3·7 + 2·2 + 1·3 = 138; 138 mod 11 = 6; 11 − 6 = 5.
+        assert_eq!(cl.number.normal("12.345.678-5").as_deref(), Some("123456785"));
+        assert_eq!(cl.number.normal("10.000.013-k").as_deref(), Some("10000013K"), "a check digit of K (11 − 1 = 10)");
+        assert_eq!(cl.number.normal("10.000.004-0").as_deref(), Some("100000040"), "a check digit of 0 (11 − 0 = 11)");
+        assert_eq!(cl.number.normal("12.345.678-9"), None);
+    }
+
+    #[test]
+    fn colombia_rates_and_numbers() {
+        let co = *super::r#co::COUNTRY;
+        assert_eq!((rate(co, "Standard", "2016-12-31"), rate(co, "Standard", "2017-01-01")), (Some("16".into()), Some("19".into())));
+        assert_eq!(rate(co, "Reduced", "2026-01-01"), Some("5".into()));
+        assert_eq!(co.number.normal("900.123.456-8").as_deref(), Some("9001234568"), "nine digits and the check");
+        assert_eq!(co.number.normal("80.012.345-9").as_deref(), Some("800123459"), "eight digits and the check");
+        assert_eq!(co.number.normal("900.123.456-7"), None);
+    }
+
+    #[test]
+    fn argentina_rates_and_numbers() {
+        let ar = *super::r#ar::COUNTRY;
+        assert_eq!(
+            (rate(ar, "Standard", "2026-01-01"), rate(ar, "Reduced", "2026-01-01"), rate(ar, "Increased", "2026-01-01")),
+            (Some("21".into()), Some("10.5".into()), Some("27".into()))
+        );
+        // 2·5 + 0·4 + 1·3 + 2·2 + 3·7 + 4·6 + 5·5 + 6·4 + 7·3 + 8·2 = 148; 148 mod 11 = 5; 11 − 5 = 6.
+        assert_eq!(ar.number.normal("20-12345678-6").as_deref(), Some("20123456786"));
+        assert_eq!(ar.number.normal("30-71234567-1").as_deref(), Some("30712345671"));
+        assert_eq!(ar.number.normal("20-00000000-1"), None, "a remainder of 1 gives no digit");
+    }
+
+    #[test]
+    fn peru_rates_and_numbers() {
+        let pe = *super::r#pe::COUNTRY;
+        assert_eq!(rate(pe, "Standard", "2026-01-01"), Some("18".into()));
+        assert_eq!(pe.number.normal("20100123453").as_deref(), Some("20100123453"));
+        assert_eq!(pe.number.normal("10123456781").as_deref(), Some("10123456781"));
+        assert_eq!(pe.number.normal("20100123454"), None);
+    }
+
+    #[test]
     fn every_package_fits_erp_and_offers_its_categories() {
         for (code, country) in super::all() {
             let mine = super::packages_of(code).unwrap_or_else(|e| panic!("{code}: {e}"));

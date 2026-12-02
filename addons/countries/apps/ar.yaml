@@ -1,0 +1,12 @@
+# ERP's add-on for Argentina, described as data (data/ar.json, docs/countries.md): IVA by item category and date, exports at 0%, exempt supplies, the reverse charge on services from abroad and a return.
+id: ar
+name: "Argentina"
+version: 0.1.0
+publisher: cbferrum
+summary: "IVA at 21% and its other rates, exports at 0%, exempt supplies and the IVA return for ERP in Argentina"
+categories: [finance]
+runtime: native
+platform: ">=0.4.0, <0.5"
+requires: {erp: ">=0.22"}
+parent: erp
+packages: [ar]

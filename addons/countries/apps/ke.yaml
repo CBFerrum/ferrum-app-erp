@@ -1,0 +1,12 @@
+# ERP's add-on for Kenya, described as data (data/ke.json, docs/countries.md): VAT by item category and date, exports at 0%, exempt supplies, the reverse charge on services from abroad and a return.
+id: ke
+name: "Kenya"
+version: 0.1.0
+publisher: cbferrum
+summary: "VAT at 16%, exports at 0%, exempt supplies and the VAT return for ERP in Kenya"
+categories: [finance]
+runtime: native
+platform: ">=0.4.0, <0.5"
+requires: {erp: ">=0.22"}
+parent: erp
+packages: [ke]

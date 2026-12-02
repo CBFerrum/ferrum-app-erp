@@ -1,0 +1,84 @@
+{
+  "sources": {
+    "read_on": "2026-12-02",
+    "act": "Estatuto Tributario (Decreto 624 de 1989), as amended by Ley 1819 de 2016: not re-read on the day; rates, dates and the number rule are the packet's table (gapclose/packets/erp-8) and the check digit as the authority's rule is commonly published",
+    "not_confirmed": "Rates, effective dates, article numbers and the return's lines were not read again from the tax authority on 2026-12-02. The return's layout is ERP's own sums, not the authority's form numbering."
+  },
+  "country": "CO",
+  "rows": [
+    {
+      "label": "IVA",
+      "sales": "2131",
+      "purchases": "1151",
+      "self_assessed": null
+    }
+  ],
+  "rates": [
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2001-01-01",
+      "rate": "16"
+    },
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2017-01-01",
+      "rate": "19"
+    },
+    {
+      "category": "Reduced",
+      "row": 0,
+      "from": "2013-01-01",
+      "rate": "5"
+    }
+  ],
+  "category_field": "co_vat_category",
+  "default_category": "Standard",
+  "kind_field": "co_kind",
+  "number_field": "co_nit",
+  "number": {
+    "strip": " .-/",
+    "drop": [],
+    "prefix": null,
+    "shapes": [
+      "9999999999",
+      "999999999"
+    ],
+    "checks": [
+      {
+        "weights": [
+          3,
+          7,
+          13,
+          17,
+          19,
+          23,
+          29,
+          37,
+          41,
+          43,
+          47,
+          53,
+          59,
+          67,
+          71
+        ],
+        "from": "right",
+        "modulus": 11,
+        "result": "complement",
+        "map": {
+          "11": "0",
+          "10": "1"
+        },
+        "at": -1
+      }
+    ]
+  },
+  "number_hint": "8 or 9 digits and the check digit (900.123.456-8)",
+  "export_reason": "Export: IVA at 0% (Estatuto Tributario, article 481)",
+  "exempt_reason": "Exempt from IVA (Estatuto Tributario, articles 424 and 476)",
+  "reverse_charge": "always",
+  "simplified": null,
+  "accounts": []
+}

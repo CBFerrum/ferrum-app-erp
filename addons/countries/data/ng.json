@@ -1,0 +1,50 @@
+{
+  "sources": {
+    "read_on": "2026-12-02",
+    "act": "Value Added Tax Act (Cap. V1, LFN 2004) as amended by the Finance Act 2019: not re-read on the day; rates, dates and the number rule are the packet's table (gapclose/packets/erp-8) and the check digit as the authority's rule is commonly published",
+    "not_confirmed": "Rates, effective dates, article numbers and the return's lines were not read again from the tax authority on 2026-12-02. The return's layout is ERP's own sums, not the authority's form numbering."
+  },
+  "country": "NG",
+  "rows": [
+    {
+      "label": "VAT",
+      "sales": "2131",
+      "purchases": "1151",
+      "self_assessed": null
+    }
+  ],
+  "rates": [
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "1994-01-01",
+      "rate": "5"
+    },
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2020-02-01",
+      "rate": "7.5"
+    }
+  ],
+  "category_field": "ng_vat_category",
+  "default_category": "Standard",
+  "kind_field": "ng_kind",
+  "number_field": "ng_tin",
+  "number": {
+    "strip": " .-/",
+    "drop": [],
+    "prefix": null,
+    "shapes": [
+      "999999999999",
+      "9999999999"
+    ],
+    "checks": []
+  },
+  "number_hint": "a 10- or 12-digit tax identification number; the shape is checked",
+  "export_reason": "Export: VAT at 0% (Value Added Tax Act, section 3 and the First Schedule)",
+  "exempt_reason": "Exempt from VAT (Value Added Tax Act, First Schedule)",
+  "reverse_charge": "always",
+  "simplified": null,
+  "accounts": []
+}

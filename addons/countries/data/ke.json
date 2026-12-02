@@ -1,0 +1,55 @@
+{
+  "sources": {
+    "read_on": "2026-12-02",
+    "act": "Value Added Tax Act, 2013 (No. 35 of 2013): not re-read on the day; rates, dates and the number rule are the packet's table (gapclose/packets/erp-8) and the check digit as the authority's rule is commonly published",
+    "not_confirmed": "Rates, effective dates, article numbers and the return's lines were not read again from the tax authority on 2026-12-02. The return's layout is ERP's own sums, not the authority's form numbering."
+  },
+  "country": "KE",
+  "rows": [
+    {
+      "label": "VAT",
+      "sales": "2131",
+      "purchases": "1151",
+      "self_assessed": null
+    }
+  ],
+  "rates": [
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2013-09-02",
+      "rate": "16"
+    },
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2020-04-01",
+      "rate": "14"
+    },
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2021-01-01",
+      "rate": "16"
+    }
+  ],
+  "category_field": "ke_vat_category",
+  "default_category": "Standard",
+  "kind_field": "ke_kind",
+  "number_field": "ke_pin",
+  "number": {
+    "strip": " .-/",
+    "drop": [],
+    "prefix": null,
+    "shapes": [
+      "A999999999A"
+    ],
+    "checks": []
+  },
+  "number_hint": "a letter, nine digits and a letter (P051234567X); the shape is checked",
+  "export_reason": "Export: VAT at 0% (Value Added Tax Act, 2013, Second Schedule)",
+  "exempt_reason": "Exempt from VAT (Value Added Tax Act, 2013, First Schedule)",
+  "reverse_charge": "always",
+  "simplified": null,
+  "accounts": []
+}

@@ -1,0 +1,65 @@
+{
+  "sources": {
+    "read_on": "2026-12-02",
+    "act": "Decreto Ley 825 de 1974, Ley sobre Impuesto a las Ventas y Servicios: not re-read on the day; rates, dates and the number rule are the packet's table (gapclose/packets/erp-8) and the check digit as the authority's rule is commonly published",
+    "not_confirmed": "Rates, effective dates, article numbers and the return's lines were not read again from the tax authority on 2026-12-02. The return's layout is ERP's own sums, not the authority's form numbering."
+  },
+  "country": "CL",
+  "rows": [
+    {
+      "label": "IVA",
+      "sales": "2131",
+      "purchases": "1151",
+      "self_assessed": null
+    }
+  ],
+  "rates": [
+    {
+      "category": "Standard",
+      "row": 0,
+      "from": "2003-10-01",
+      "rate": "19"
+    }
+  ],
+  "category_field": "cl_vat_category",
+  "default_category": "Standard",
+  "kind_field": "cl_kind",
+  "number_field": "cl_rut",
+  "number": {
+    "strip": " .-/",
+    "drop": [],
+    "prefix": null,
+    "shapes": [
+      "99999999X",
+      "9999999X"
+    ],
+    "checks": [
+      {
+        "weights": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          2,
+          3
+        ],
+        "from": "right",
+        "modulus": 11,
+        "result": "complement",
+        "map": {
+          "11": "0",
+          "10": "K"
+        },
+        "at": -1
+      }
+    ]
+  },
+  "number_hint": "7 or 8 digits and a check digit or K (12.345.678-5)",
+  "export_reason": "Export: no IVA (Decreto Ley 825, article 12, letter D)",
+  "exempt_reason": "Exempt from IVA (Decreto Ley 825, articles 12 and 13)",
+  "reverse_charge": "always",
+  "simplified": null,
+  "accounts": []
+}
