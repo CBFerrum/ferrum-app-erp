@@ -4,6 +4,8 @@
 
 #[path = "../../../tests/common/mod.rs"]
 mod common;
+#[path = "fake_payments/mod.rs"]
+mod fake_payments;
 use chrono::{Datelike, Months};
 use common::*;
 use ferrum_kernel::{Ctx, Error, Result, SiteRequest, SiteResponse};
@@ -13,6 +15,11 @@ use uuid::Uuid;
 #[test]
 fn subscriptions_in_the_portal() {
     run(scenario());
+}
+
+#[test]
+fn payments_in_the_portal() {
+    run(payments());
 }
 
 async fn ask(t: &T, who: &Ctx, method: &str, path: &str, body: Value, key: Option<&str>) -> Result<SiteResponse> {
@@ -143,4 +150,84 @@ async fn scenario() {
     .await
     .expect("an offered plan from the next period");
     assert!(json_of(&r)["subscription"]["pending_from"].is_string());
+}
+
+/// S3-6: Pay now and Update payment method on the portal, with Automatic Payments and Payments (a stand-in).
+async fn payments() {
+    let t = T::boot(url("FERRUM_FINANCE_PORTAL_PAY_TEST_DATABASE_URL", "ferrum_finance_portal_pay_test"), |packages, hooks| {
+        packages.extend(ferrum_finance::packages().expect("finance and automatic payments"));
+        packages.extend(fake_payments::packages());
+        hooks.app("finance", &[], ferrum_finance::register);
+        fake_payments::register(hooks);
+    })
+    .await;
+    let admin = t.ctx.clone();
+    let today = admin.today();
+    let inr = t.find_one("Currency", json!({"code": "INR"})).await["id"].clone();
+    let group = t.find_one("ItemGroup", json!({"group_name": "Services"})).await["id"].clone();
+    let nos = t.find_one("Uom", json!({"uom_name": "Nos"})).await["id"].clone();
+    let svc = t.insert("Item", json!({"item_code": "SVC", "item_name": "Service", "item_group": group, "stock_uom": nos, "is_stock_item": false})).await["id"]
+        .clone();
+    let plan = t
+        .insert(
+            "SubscriptionPlan",
+            json!({"plan_name": "Basic", "item": svc, "currency": inr, "price": "100", "billing_interval": "Month", "interval_count": 1}),
+        )
+        .await["id"]
+        .clone();
+    let account = t.insert("PaymentAccount", json!({"account_name": "Cards", "company": t.company, "currency": inr, "sets_up": true})).await["id"].clone();
+    t.k.update(&admin, "Company", t.company.parse().unwrap(), obj(json!({"fpay_payment_account": account})), None).await.expect("the setup account");
+    let customer = t.insert("Customer", json!({"customer_name": "Cara", "email": "cara@portal.test"})).await["id"].as_str().unwrap().to_string();
+    t.insert("PaymentMethod", json!({"account": account, "customer": customer, "company": t.company, "currency": inr, "status": "Active", "is_default": true}))
+        .await;
+    let user = t.k.create_user(&admin, "cara@portal.test", "Cara", None, &[], false).await.expect("user");
+    t.k.set_user_kind(&admin, user, "portal").await.expect("portal");
+    let cara = t.k.load_ctx(admin.tenant, user, None, "it".into()).await.expect("ctx");
+    let sub = uid(&t
+        .insert(
+            "Subscription",
+            json!({"company": t.company, "customer": customer, "start_date": today.to_string(), "billing_anchor": today.to_string(),
+                                       "days_until_due": 0, "autopay": true, "plans": [{"plan": plan, "qty": "1"}]}),
+        )
+        .await);
+    t.action("Subscription", sub, "generate_invoices", json!({})).await.expect("billed");
+    fake_payments::set("failed");
+    ferrum_finance::maintenance(&t.k, admin.tenant).await.expect("upkeep");
+    while t.k.dispatch_outbox_once().await.expect("events") > 0 {}
+
+    // ── portal_pay_now_tries_the_open_collections ──
+    let listed = ask(&t, &cara, "GET", "/portal/subscriptions", Value::Null, None).await.expect("listed");
+    let mine = &json_of(&listed)["subscriptions"][0];
+    assert_eq!(mine["payment"]["state"], json!("Failed"), "the banner's facts: {mine:?}");
+    assert_eq!(mine["can_update_method"], json!(true));
+    fake_payments::set("captured");
+    let r = ask(&t, &cara, "POST", &format!("/portal/subscriptions/{sub}/pay"), json!({}), Some("pay-now-0001")).await.expect("paid now");
+    assert_eq!(json_of(&r)["result"]["collections"][0]["state"], json!("Charging"), "{:?}", json_of(&r));
+    while t.k.dispatch_outbox_once().await.expect("events") > 0 {}
+    let paid: String = t.sql::<(String,)>("select state from e_collection where subscription = $1", sub).await[0].0.clone();
+    assert_eq!(paid, "Paid");
+
+    // ── portal_update_method_answers_the_setup_link ──
+    let r = ask(
+        &t,
+        &cara,
+        "POST",
+        &format!("/portal/subscriptions/{sub}/payment-method"),
+        json!({"return_url": "https://fin.test/portal/subscriptions/"}),
+        Some("method-0001"),
+    )
+    .await
+    .expect("a setup");
+    let first = json_of(&r)["setup_url"].as_str().expect("where to go").to_string();
+    assert!(first.starts_with("https://pay.test/setup/"), "{first}");
+    let pending: i64 =
+        t.sql::<(i64,)>("select count(*) from e_payment_method where customer = $1 and status = 'Pending'", customer.parse().unwrap()).await[0].0;
+    assert_eq!(pending, 1);
+
+    // ── a_second_setup_reuses_the_open_one ──
+    let r = ask(&t, &cara, "POST", &format!("/portal/subscriptions/{sub}/payment-method"), json!({}), Some("method-0002")).await.expect("again, another key");
+    assert_eq!(json_of(&r)["setup_url"], json!(first), "the open setup's link");
+    let pending: i64 =
+        t.sql::<(i64,)>("select count(*) from e_payment_method where customer = $1 and status = 'Pending'", customer.parse().unwrap()).await[0].0;
+    assert_eq!(pending, 1, "no second setup");
 }

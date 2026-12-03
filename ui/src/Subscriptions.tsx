@@ -222,6 +222,9 @@ export interface PortalSubscription extends Subscription {
   paused_from?: string | null;
   resume_on?: string | null;
   pending_from?: string | null;
+  /** A refused or waiting automatic payment (Automatic Payments installed). */
+  payment?: { state: string; reason?: string | null; next_try?: string | null; amount?: string } | null;
+  can_update_method?: boolean;
 }
 
 const TONE: Record<string, Tone> = { Trialling: "blue", Active: "green", Paused: "neutral", "Past Due": "amber", Cancelled: "red", Completed: "neutral" };
@@ -250,6 +253,15 @@ export function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; 
     }
   };
   const mayPause = sub.plans.every((p) => p.customers_may_pause);
+  const updateMethod = async () => {
+    setRefused(null);
+    try {
+      const r = (await portalAct(sub.id, "payment-method", { return_url: window.location.href }, newKey())) as { setup_url?: string | null };
+      if (r.setup_url) window.location.assign(r.setup_url);
+    } catch (e) {
+      setRefused(errorMessage(e));
+    }
+  };
   return (
     <article className="erp-card" aria-labelledby={`sub-${sub.id}`}>
       <header className="erp-card-head">
@@ -267,7 +279,24 @@ export function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; 
       {sub.cancellation_date && <p>{t("Ends on {date}", { date: formatDate(sub.cancellation_date) })}</p>}
       {sub.pending_from && <p>{t("Plans change on {date}", { date: formatDate(sub.pending_from) })}</p>}
       {sub.paused_from && <p>{sub.resume_on ? t("Paused until {date}", { date: formatDate(sub.resume_on) }) : t("Paused from {date}", { date: formatDate(sub.paused_from) })}</p>}
+      {sub.payment && (
+        <Alert tone={sub.payment.state === "Action Required" ? "warning" : "danger"}>
+          {sub.payment.state === "Action Required" ? t("Your bank asks you to confirm the payment.") : t("Your payment was refused.")}
+          {sub.payment.reason ? ` ${isolate(sub.payment.reason)}` : ""}
+          {sub.payment.next_try ? ` ${t("Next try on {date}", { date: formatDate(sub.payment.next_try) })}` : ""}
+        </Alert>
+      )}
       {refused && <Alert tone="danger">{refused}</Alert>}
+      {live && (sub.payment || sub.can_update_method) && (
+        <div className="erp-actions">
+          {sub.payment && <Button onClick={() => void run("pay")}>{t("Pay now")}</Button>}
+          {sub.can_update_method && (
+            <Button variant="ghost" onClick={() => void updateMethod()}>
+              {t("Update payment method")}
+            </Button>
+          )}
+        </div>
+      )}
       {live && (
         <div className="erp-actions">
           <Button onClick={() => setChanging(true)}>{t("Change plan")}</Button>

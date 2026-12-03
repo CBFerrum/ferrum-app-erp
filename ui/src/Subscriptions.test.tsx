@@ -58,4 +58,20 @@ describe("your subscriptions", () => {
     expect(h).not.toContain("sp-price-0");
     expect(h).toMatch(/<button[^>]*type="submit"/);
   });
+
+  it("shows_the_refused_payment_banner", () => {
+    const refused = { ...sub, payment: { state: "Failed", reason: "card declined", next_try: "2026-12-08", amount: "100" } };
+    const h = text(html(<SubscriptionsView subs={[refused]} />));
+    expect(h).toContain("Your payment was refused.");
+    expect(h).toContain("card declined");
+    expect(h).toContain("Pay now");
+  });
+
+  it("pay_now_and_update_method_are_keyboard_reachable", () => {
+    const h = html(<SubscriptionsView subs={[{ ...sub, payment: { state: "Action Required" }, can_update_method: true }]} />);
+    for (const label of ["Pay now", "Update payment method"]) {
+      expect(h).toMatch(new RegExp(`<button(?![^>]*tabindex="-1")[^>]*>(<[^>]+>)*${label}`));
+    }
+    expect(text(html(<SubscriptionsView subs={[sub]} />))).not.toContain("Update payment method");
+  });
 });

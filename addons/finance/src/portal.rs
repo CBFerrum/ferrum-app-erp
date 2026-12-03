@@ -43,7 +43,10 @@ impl Site for FinancePortal {
                 } else {
                     serde_json::from_slice(&req.body).map_err(|e| Error::invalid(format!("the body is not JSON: {e}")))?
                 };
-                write(k, &user, sub(id)?, action, body, &key).await?
+                match *action {
+                    "payment-method" => payment_method(k, &user, sub(id)?, &body, &key).await?,
+                    _ => write(k, &user, sub(id)?, action, body, &key).await?,
+                }
             }
             _ => return Err(Error::NotFound(format!("finance endpoint {} {}", req.method, req.path))),
         };
@@ -109,7 +112,64 @@ async fn shown(k: &Kernel, user: &Ctx, tx: &mut Tx, doc: &Doc) -> Result<Value> 
     ] {
         out[f] = doc.get(f).cloned().unwrap_or(Value::Null);
     }
+    if crate::collection::installed(user) {
+        // A refused or waiting automatic payment: what the banner says, and whether a method can be set up here.
+        let sid = id(doc, "id").unwrap_or_default();
+        let refused: Option<(String, Option<String>, Option<chrono::NaiveDate>, rust_decimal::Decimal)> = sqlx::query_as(
+            "select state, last_reason, next_attempt_on, amount from e_collection where tenant_id = $1 and subscription = $2 \
+             and state in ('Failed', 'Action Required') order by due_on limit 1",
+        )
+        .bind(user.tenant)
+        .bind(sid)
+        .fetch_optional(&mut **tx)
+        .await?;
+        out["payment"] = refused.map_or(
+            Value::Null,
+            |(state, reason, next, amount)| json!({"state": state, "reason": reason, "next_try": next, "amount": ferrum_domain::util::money(amount)}),
+        );
+        out["can_update_method"] = json!(setup_account(k, user, tx, doc).await?.is_some());
+    }
     Ok(out)
+}
+
+/// The payment account whose methods the portal sets up for this subscription's company: the company's Saved Methods
+/// Of, where Payments says it sets methods up (Y7).
+async fn setup_account(k: &Kernel, user: &Ctx, tx: &mut Tx, doc: &Doc) -> Result<Option<String>> {
+    let company = get(k, user, tx, "Company", id(doc, "company").unwrap_or_default()).await?;
+    let Some(account) = s(&company, "fpay_payment_account").map(str::to_string) else { return Ok(None) };
+    let facts = match crate::collection::call(k, &sys(user), tx, crate::collection::ACCOUNT, json!({"id": account}), None).await {
+        Ok(f) => f,
+        Err(Error::NotFound(_)) | Err(Error::Unavailable(_)) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    Ok(facts.get("sets_up").and_then(Value::as_bool).unwrap_or(false).then_some(account))
+}
+
+/// `POST portal/subscriptions/{id}/payment-method {return_url?}`: a setup of a new default method at Payments (Y9),
+/// key `method:{customer}:{Idempotency-Key}`; one already open (Payments' conflict) is reused. Answers where to send
+/// the browser.
+async fn payment_method(k: &Kernel, user: &Ctx, sid: Uuid, body: &Value, key: &str) -> Result<Value> {
+    let mut tx = k.db.tenant_tx(user.tenant).await?;
+    let doc = own(k, user, &mut tx, sid).await?;
+    let account = setup_account(k, user, &mut tx, &doc).await?.ok_or_else(|| Error::NotFound("payment method setup".into()))?;
+    let customer = s(&doc, "customer").unwrap_or_default().to_string();
+    let back = match body.get("return_url").and_then(Value::as_str) {
+        Some(b) => Some(b.to_string()),
+        None => k.person_link(user.tenant, ferrum_kernel::notify::Audience::Outside, "/portal/subscriptions/").await,
+    };
+    let values = json!({"values": {"account": account, "customer": customer, "return_url": back, "make_default": true}});
+    let ctx = sys(user);
+    let url = match crate::collection::call(k, &ctx, &mut tx, crate::collection::SET_UP, values, Some(format!("method:{customer}:{key}"))).await {
+        Ok(m) => m.get("setup_url").cloned().unwrap_or(Value::Null),
+        Err(Error::Conflict(_)) => {
+            let filters = json!([["account", "=", account], ["customer", "=", customer], ["status", "=", "Pending"]]);
+            let open = crate::collection::call(k, &ctx, &mut tx, crate::collection::LIST, json!({"filters": filters, "limit": 1}), None).await?;
+            crate::collection::listed(&open).first().and_then(|m| m.get("setup_url").cloned()).unwrap_or(Value::Null)
+        }
+        Err(e) => return Err(e),
+    };
+    tx.commit().await?;
+    Ok(json!({"setup_url": url}))
 }
 
 /// `GET portal/subscriptions`: the person's subscriptions, newest first.
@@ -170,6 +230,7 @@ fn operation(action: &str) -> Result<&'static str> {
         "keep" => "keep_subscription",
         "pause" => "pause",
         "resume" => "resume",
+        "pay" => "pay_now",
         _ => return Err(Error::NotFound(format!("subscription action {action}"))),
     })
 }
@@ -187,8 +248,9 @@ async fn write(k: &Kernel, user: &Ctx, sid: Uuid, action: &str, body: Value, key
     own(k, user, &mut tx, sid).await?;
     let mut ctx = elevated(user);
     ctx.outside = user.outside;
+    let package = if op == "pay_now" { crate::collection::PACKAGE } else { "finance" };
     let inv =
-        Invocation::new(&format!("finance.subscription.{op}"), json!({"id": sid.to_string(), "params": params})).key(&format!("portal:{sid}:{action}:{key}"));
+        Invocation::new(&format!("{package}.subscription.{op}"), json!({"id": sid.to_string(), "params": params})).key(&format!("portal:{sid}:{action}:{key}"));
     if action == "preview" {
         sqlx::query("savepoint fin_portal_preview").execute(&mut *tx).await?;
         let done = k.invoke_tx(&ctx, &mut tx, &inv).await;
