@@ -1202,14 +1202,14 @@ pub async fn upkeep(k: &Kernel, ctx: &Ctx) -> Result<()> {
 }
 
 /// Once for each end date, its Renewal Notice days before it: `finance.subscription_ending`, raised under the
-/// subscription's row lock in the transaction that records `ending_notified_for` (a compare and set: a second run, or
-/// a second replica, finds the date already told; a moved end date is told again).
+/// subscription's row lock in the transaction that records `ending_notified_for` (a compare and set read under the
+/// lock, the only guard: a second run, or a second replica, finds the date already told; a moved end date is told again).
 async fn ending_notices(k: &Kernel, ctx: &Ctx) -> Result<()> {
     let today = ctx.today();
     let mut tx = k.db.tenant_tx(ctx.tenant).await?;
     let ending: Vec<Uuid> = sqlx::query_scalar(
         "select id from e_subscription where tenant_id = $1 and end_date is not null and status not in ('Cancelled', 'Completed') \
-         and coalesce(renewal_notice_days, 0) > 0 and end_date - renewal_notice_days <= $2 and ending_notified_for is distinct from end_date order by end_date, id",
+         and coalesce(renewal_notice_days, 0) > 0 and end_date - renewal_notice_days <= $2 order by end_date, id",
     )
     .bind(ctx.tenant)
     .bind(today)
