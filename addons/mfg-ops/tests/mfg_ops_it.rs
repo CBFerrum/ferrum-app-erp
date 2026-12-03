@@ -539,6 +539,28 @@ async fn scenario() {
     assert_eq!((dec(&p["efficiency"]), dec(&p["operating_cost"])), (n("80"), n("180")), "96 standard minutes in 120");
     let by_operator = t.report(&a, "job_card_summary", &[("company", s(cid)), ("group_by", "Operator".into())]).await;
     assert!(by_operator["rows"].as_array().unwrap().iter().any(|r| r["group"] == json!("Ravi") && dec(&r["actual_mins"]) == n("240")));
+    // a_report_s_default_falls_back_to_a_readable_grouping (K0-7): a reader who cannot read the job card's workstation is
+    // refused a grouping by it, gets the default by operation, and, with no field of the three readable, one ungrouped row.
+    for (role, hidden) in [("Job Readers", json!(["workstation"])), ("Job Readers Blind", json!(["workstation", "operation", "employee"]))] {
+        for rule in [json!({"entity": "JobCard", "read": true, "hide": hidden}), json!({"entity": "Company", "read": true})] {
+            let rule: ferrum_meta::types::PermissionDef = serde_json::from_value(rule).unwrap();
+            t.k.set_role_permission(&t.admin, role, &rule).await.expect("role");
+        }
+    }
+    let reader = t.user("jobs@plant.test", "Job Readers").await;
+    let blind = t.user("jobs-blind@plant.test", "Job Readers Blind").await;
+    let params = |extra: &[(&str, &str)]| {
+        let mut p: HashMap<String, String> = extra.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        p.insert("company".into(), s(cid));
+        p
+    };
+    let refused = ferrum_domain::reports::run(&t.k, &reader, "job_card_summary", &params(&[("group_by", "Workstation")])).await;
+    assert!(matches!(&refused, Err(Error::Forbidden(_))), "a grouping by a field the reader cannot read: {refused:?}");
+    let fallen = t.report(&reader, "job_card_summary", &[("company", s(cid))]).await;
+    assert_eq!(fallen["meta"]["group_by"], json!("Operation"), "the default gave way to the next readable grouping: {fallen}");
+    assert!(fallen["rows"].as_array().unwrap().iter().all(|r| r["group"] != json!("Weld Bay") && r["group"] != json!("Paint Booth")), "{fallen}");
+    let flat = t.report(&blind, "job_card_summary", &[("company", s(cid))]).await;
+    assert_eq!((flat["meta"]["group_by"].clone(), flat["rows"].as_array().unwrap().len()), (json!("All"), 1), "none readable: one ungrouped row: {flat}");
     let progress = t.report(&a, "work_order_operations", &[("company", s(cid)), ("work_order", s(wo_b))]).await;
     assert_eq!(progress["rows"].as_array().unwrap().len(), 2);
     assert_eq!(dec(&progress["rows"][0]["progress"]), n("40"));

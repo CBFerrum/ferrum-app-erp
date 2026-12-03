@@ -7,7 +7,7 @@ use crate::table_of;
 use crate::work_order::tz;
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, Utc};
-use ferrum_domain::reports::{Params, ReportCompany, ReportSource, col, param_def, period, read_tx, resolve_company, today};
+use ferrum_domain::reports::{Params, ReportCompany, ReportSource, col, param_def, period, read_tx, readable_choice, readable_default, resolve_company, today};
 use ferrum_domain::util::{money, round, sys};
 use ferrum_kernel::{Ctx, Error, Kernel, Result, Tx};
 use rust_decimal::Decimal;
@@ -146,7 +146,28 @@ struct Group {
 /// minutes logged) of completed job cards, per workstation, operator or operation.
 async fn job_card_summary(tx: &mut Tx, ctx: &Ctx, co: &ReportCompany, p: &Params<'_>) -> Result<Value> {
     let (from, to) = period(p, co)?;
-    let by = p.str("group_by").unwrap_or("Workstation");
+    // K0-7: a grouping the caller chose must be a field of the job card they can read; the default (the workstation) gives
+    // way to the next readable one, and with none the report runs ungrouped, in one row.
+    let field_of = |by: &str| match by {
+        "Operator" => "employee",
+        "Operation" => "operation",
+        _ => "workstation",
+    };
+    let by = match p.str("group_by") {
+        Some(chosen) => {
+            readable_choice(ctx, "JobCard", field_of(chosen))?;
+            chosen
+        }
+        None => match readable_default(ctx, "JobCard", &["workstation", "operation", "employee"]) {
+            Some("operation") => "Operation",
+            Some("employee") => "Operator",
+            Some(_) => "Workstation",
+            None => "All",
+        },
+    };
+    if p.str("workstation").is_some() {
+        readable_choice(ctx, "JobCard", "workstation")?;
+    }
     let logs = table_of(ctx, "JobCard", "time_logs")?;
     let ops = table_of(ctx, "WorkOrder", "mfo_operations")?;
     let data: Vec<LogRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -176,6 +197,7 @@ async fn job_card_summary(tx: &mut Tx, ctx: &Ctx, co: &ReportCompany, p: &Params
         let key = match by {
             "Operator" => r.operator.clone(),
             "Operation" => r.operation.clone().unwrap_or_default(),
+            "All" => "All".to_string(),
             _ => r.workstation.clone().unwrap_or_default(),
         };
         let g = groups.entry(key).or_default();
