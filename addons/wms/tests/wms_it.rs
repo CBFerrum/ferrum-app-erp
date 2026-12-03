@@ -487,7 +487,8 @@ async fn scenario() {
         let inv = ferrum_kernel::capability::Invocation::new(
             "wms.storage_bin.move_stock",
             json!({"params": {"warehouse": wh, "item": nut, "from_bin": from, "to_bin": to, "qty": "1", "reason": "an agent tidying"}}),
-        );
+        )
+        .key(Uuid::now_v7().to_string());
         let (k, who) = (k.clone(), who.clone());
         async move { k.invoke(&who, inv).await }
     };
