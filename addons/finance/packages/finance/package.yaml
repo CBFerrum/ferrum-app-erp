@@ -66,7 +66,7 @@ overlays:
     ops:
       - {op: add_action, action: {name: fin_recognise_contracts, label: Recognise Contract Revenue, permission: write,
           params: [{name: through, type: date, label: Through, description: "Yesterday when empty"}],
-          contract: {effect: transactional_action, returns: {type: object, properties: {contracts: {type: integer}, recognised: {type: string}, left: {type: array, items: {type: string}}}},
+          contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {contracts: {type: integer}, recognised: {type: string}, left: {type: array, items: {type: string}}}},
                      completion: "Every active revenue contract of the company is recognised through the day, each once; those that could not be are named in left, committed with this receipt"}}}
   - entity: SalesInvoice
     ops:

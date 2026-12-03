@@ -2,6 +2,7 @@
 # cancellation) as templates over the shipment and pointers into the answers, so no carrier's name or format is in the
 # code; a shipment holds its parcels, the rates offered, the label bought and where tracking says the goods are.
 - name: CarrierTemplate
+  agent: {money: false, decides: false, sends: false}
   label: Carrier Template
   kind: master
   module: inventory

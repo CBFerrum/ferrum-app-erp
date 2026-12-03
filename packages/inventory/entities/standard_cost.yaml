@@ -9,6 +9,7 @@
     - {name: value_change, type: currency, read_only: true, no_copy: true, in_list: true, label: Stock Value Change}
 
 - name: StandardCostUpdate
+  agent: {money: false, decides: true, sends: false}
   label: Standard Cost Update
   kind: document
   module: inventory

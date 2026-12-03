@@ -67,7 +67,7 @@
                 {name: against, label: Against, type: data, required: true,
                  description: "An open item of the same party, account and currency on the other side (its id): an invoice, a credit note, a payment or another entry's line"},
                 {name: amount, label: Amount, type: currency, description: "In the line's currency; empty, as far as both are open"}],
-      contract: {effect: transactional_action, returns: {type: object, properties: {settled: {type: string}, left: {type: string}}}, completion: "The line and the item are settled against each other by the amount answered, any exchange difference between their two rates is booked, and what is left open on the line is answered, committed with this receipt"}}
+      contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {settled: {type: string}, left: {type: string}}}, completion: "The line and the item are settled against each other by the amount answered, any exchange difference between their two rates is booked, and what is left open on the line is answered, committed with this receipt"}}
   list: {columns: [number, posting_date, entry_type, total_debit], sort: posting_date desc}
 
 - name: PaymentReference

@@ -9,6 +9,7 @@
     - {name: ordered_qty, type: decimal, read_only: true, no_copy: true, in_list: true, label: Ordered, description: "On submitted orders, less what they were closed short of"}
 
 - name: PurchaseAgreement
+  agent: {money: false, decides: false, sends: false}
   label: Purchase Agreement
   kind: document
   module: buying
@@ -39,6 +40,7 @@
       condition: "doc.status == 'Open'"
       params: []
       contract:
+        agent: {money: false, destructive: false, decides: false}
         effect: transactional_action
         returns: {type: object, properties: {entity: {type: string, const: PurchaseOrder}, id: {type: string, format: uuid, x-ferrum-link: PurchaseOrder}, number: {type: [string, "null"]}}}
         completion: "A draft purchase order for what is left of each line, at the agreed prices, naming the agreement, exists for a caller allowed to create one, committed with this receipt"
@@ -49,6 +51,7 @@
       condition: "doc.status == 'Open' || doc.status == 'Fulfilled'"
       params: []
       contract:
+        agent: {money: false, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {status: {type: string}}}
         completion: "The agreement is Closed: no further order can draw on it"
@@ -60,6 +63,7 @@
       condition: "doc.status == 'Closed'"
       params: []
       contract:
+        agent: {money: false, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {status: {type: string}}}
         completion: "Orders can draw on it again: its status is Open or Fulfilled by what is ordered"

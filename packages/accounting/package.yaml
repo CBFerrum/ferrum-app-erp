@@ -3,6 +3,7 @@ version: 0.4.3
 label: Accounting
 description: Universal journal (append-only, balanced in the database), payments with open-item allocation, period close, financial reports.
 depends: [core, parties, products, project_records]
+plain_tables: [upkeep_told]
 field_prefix: acc_
 
 overlays:
@@ -75,6 +76,7 @@ overlays:
             - {name: lines, type: text, label: Lines, required: true,
                description: "JSON: [{account, debit | credit, currency?, amount_txn?, exchange_rate?, customer?, supplier?, cost_center?, project?, against_entity?, against_id?, remarks?}], 1 to 500, balanced"}
           contract:
+            agent: {money: false, destructive: false, decides: true}
             effect: transactional_action
             returns: {type: object, properties: {entry: {type: [string, "null"], format: uuid}, debit: {type: string}, credit: {type: string}}}
             completion: "One balanced journal entry for the record is appended to the company's ledger (none when every line nets to nothing), committed with this receipt"
@@ -90,6 +92,7 @@ overlays:
             - {name: source_id, label: Source Id, required: true}
             - {name: on, type: date, label: On, description: "The reversals' date; today when empty"}
           contract:
+            agent: {money: false, destructive: true, decides: true}
             effect: transactional_action
             returns: {type: object, properties: {reversed: {type: integer}}}
             completion: "Every entry posted for the record and not reversed yet is reversed, once, committed with this receipt"
