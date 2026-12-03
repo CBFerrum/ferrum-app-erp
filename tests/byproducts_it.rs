@@ -19,8 +19,7 @@ fn n(s: &str) -> Decimal {
 }
 
 async fn scenario() {
-    let url = std::env::var("FERRUM_ERP_BYPRODUCTS_TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://ferrum:ferrum@localhost:5432/ferrum_erp_byproducts_test".into());
+    let url = url("FERRUM_ERP_BYPRODUCTS_TEST_DATABASE_URL", "ferrum_erp_byproducts_test");
     let t = T::boot_manufacturing(url).await;
     let c = t.company.clone();
     let wh = |name: &str| {

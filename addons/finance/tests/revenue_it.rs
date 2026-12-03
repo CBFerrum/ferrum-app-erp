@@ -34,8 +34,7 @@ async fn check(t: &T, liability: &str, asset: &str, step: &str) {
 }
 
 async fn scenario() {
-    let url = std::env::var("FERRUM_FINANCE_REVENUE_TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://ferrum:ferrum@localhost:5432/ferrum_finance_revenue_test".into());
+    let url = url("FERRUM_FINANCE_REVENUE_TEST_DATABASE_URL", "ferrum_finance_revenue_test");
     let t = T::boot(url, |packages, hooks| {
         packages.extend(ferrum_finance::packages().expect("finance"));
         ferrum_finance::register(hooks);

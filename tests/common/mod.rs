@@ -31,6 +31,11 @@ impl ferrum_kernel::files::FileStore for MemFiles {
     }
 }
 
+/// A suite's database: `var` when set, else `db` on this machine's server (the CI script finds both in this call).
+pub fn url(var: &str, db: &str) -> String {
+    std::env::var(var).unwrap_or_else(|_| format!("postgres://ferrum:ferrum@localhost:5432/{db}"))
+}
+
 pub fn obj(v: Value) -> Doc {
     v.as_object().cloned().unwrap()
 }

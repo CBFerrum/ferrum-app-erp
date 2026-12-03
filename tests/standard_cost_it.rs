@@ -95,8 +95,7 @@ impl S {
 }
 
 async fn scenario() {
-    let url = std::env::var("FERRUM_ERP_STANDARD_COST_TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://ferrum:ferrum@localhost:5432/ferrum_erp_standard_cost_test".into());
+    let url = url("FERRUM_ERP_STANDARD_COST_TEST_DATABASE_URL", "ferrum_erp_standard_cost_test");
     let t = T::boot(url, |_, _| {}).await;
     let cid: Uuid = t.company.parse().unwrap();
     let s = S { t, cid };

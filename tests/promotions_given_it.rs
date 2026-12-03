@@ -22,8 +22,7 @@ fn promotions_an_app_applied() {
 }
 
 async fn scenario() {
-    let url = std::env::var("FERRUM_ERP_PROMOGIVEN_TEST_DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://ferrum:ferrum@localhost:5432/ferrum_erp_promogiven_test".into());
+    let url = url("FERRUM_ERP_PROMOGIVEN_TEST_DATABASE_URL", "ferrum_erp_promogiven_test");
     let t = T::boot(url, |_, _| {}).await;
     let c = t.company.clone();
     let products = t.find_one("ItemGroup", json!({"group_name": "Products"})).await;
