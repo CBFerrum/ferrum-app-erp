@@ -225,6 +225,7 @@ async fn op(k: &Kernel, ctx: &Ctx, req: &SiteRequest, capability: &str, id: &str
     } else {
         serde_json::from_slice::<Value>(&req.body).map_err(|e| Error::invalid(format!("the request body: {e}")))?
     };
+    let params = if params.is_null() { json!({}) } else { params };
     let inv = ferrum_kernel::capability::Invocation::new(format!("mes.{capability}"), json!({"id": id, "params": params}))
         .key(ferrum_app_erp::offered::request_key(req)?);
     Ok(k.invoke(ctx, inv).await?.result)
