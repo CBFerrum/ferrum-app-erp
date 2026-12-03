@@ -16,6 +16,7 @@ export const DESKS: Desk[] = [
   { entity: "CarrierShipment", kind: "record" },
   { entity: "Promotion", kind: "record" },
   { entity: "MrpRun", kind: "record" },
+  { entity: "FinancialReport", kind: "record" },
   { entity: "CarrierShipment", kind: "list" },
   { entity: "Promotion", kind: "list" },
   { entity: "MrpRun", kind: "list" },

@@ -64,6 +64,8 @@ export const erpRoutes: RouteObject[] = [
       // list (the sidebar row, shown only to people who can read it), the plain list at /l/. New records use the plain form.
       { path: "e/PaymentRun/:id", lazy: () => import("./PaymentRun").then((m) => ({ Component: m.PaymentRunDesk })) },
       { path: "e/TaxReturn/:id", lazy: () => import("./TaxReturn").then((m) => ({ Component: m.TaxReturnDesk })) },
+      { path: "e/FinancialReport/new", element: <Navigate to="/f/FinancialReport/new" replace /> },
+      { path: "e/FinancialReport/:id", lazy: () => import("./FinancialReport").then((m) => ({ Component: m.FinancialReportDesk })) },
       { path: "e/CarrierShipment/new", element: <Navigate to="/f/CarrierShipment/new" replace /> },
       { path: "e/CarrierShipment/:id", lazy: () => import("./Shipping").then((m) => ({ Component: m.ShipmentDesk })) },
       { path: "e/CarrierShipment", lazy: () => import("./Shipping").then((m) => ({ Component: m.ShippingHome })) },

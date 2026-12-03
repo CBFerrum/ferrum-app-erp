@@ -251,3 +251,43 @@ seed:
           description: [NAME, MEMO]
           reference: [CHECKNUM, REFNUM]
           bank_reference: [FITID]
+
+# The Finance dashboard (S8-E2), installed with Studio: revenue this month, what customers owe and what is owed past due,
+# revenue by month and the income statement. Every figure is read with the viewer's own rights; shared with the accounts roles.
+studio:
+  - entity: NumberCard
+    name: Finance revenue this month
+    record: {module: finance, format: currency, description: "Net sales invoiced this month, credit notes taken off, in the company's currency",
+             spec: {entity: SalesInvoice, filters: [[docstatus, "=", 1]], measures: [{fn: sum, field: base_net_total}],
+                    date_range: {field: posting_date, from: start_of_month, to: end_of_month}, compare: previous_period},
+             sharing: roles, roles: [{role: Accounts Manager}, {role: Accounts User}]}
+  - entity: NumberCard
+    name: Finance receivables due
+    record: {module: finance, format: decimal, description: "What customers owe on invoices past their due date, in each invoice's own currency",
+             spec: {entity: SalesInvoice, filters: [[docstatus, "=", 1], [status, "in", [Unpaid, Partly Paid]], [due_date, "<", today]], measures: [{fn: sum, field: outstanding_amount}]},
+             direction: Lower is better, sharing: roles, roles: [{role: Accounts Manager}, {role: Accounts User}]}
+  - entity: NumberCard
+    name: Finance payables due
+    record: {module: finance, format: decimal, description: "What is owed to suppliers on bills past their due date, in each bill's own currency",
+             spec: {entity: PurchaseInvoice, filters: [[docstatus, "=", 1], [status, "in", [Unpaid, Partly Paid]], [due_date, "<", today]], measures: [{fn: sum, field: outstanding_amount}]},
+             direction: Lower is better, sharing: roles, roles: [{role: Accounts Manager}, {role: Accounts User}]}
+  - entity: DashboardChart
+    name: Finance revenue by month
+    record: {module: finance, chart_type: bar, source: query, x_field: posting_date, y_fields: ["sum(base_net_total)"],
+             spec: {entity: SalesInvoice, filters: [[docstatus, "=", 1]], measures: [{fn: sum, field: base_net_total}],
+                    time_series: {field: posting_date, bucket: month, from: start_of_year-1y, to: today, fill_zero: true}},
+             sharing: roles, roles: [{role: Accounts Manager}, {role: Accounts User}]}
+  - entity: DashboardChart
+    name: Finance income statement
+    record: {module: finance, chart_type: table, source: builtin, builtin_report: financial_statement,
+             builtin_params: {report: "Income Statement by Type"},
+             sharing: roles, roles: [{role: Accounts Manager}, {role: Accounts User}]}
+  - entity: Dashboard
+    name: Finance
+    record: {module: finance, refresh_interval: 0, sharing: roles, roles: [{role: Accounts Manager}, {role: Accounts User}],
+             filters: [{name: company, label: Company, type: link, to: Company}],
+             layout: [{i: rev, x: 0, y: 0, w: 4, h: 2, type: card, card: Finance revenue this month},
+                      {i: ar, x: 4, y: 0, w: 4, h: 2, type: card, card: Finance receivables due},
+                      {i: ap, x: 8, y: 0, w: 4, h: 2, type: card, card: Finance payables due},
+                      {i: months, x: 0, y: 2, w: 12, h: 5, type: chart, chart: Finance revenue by month},
+                      {i: pl, x: 0, y: 7, w: 12, h: 8, type: chart, chart: Finance income statement}]}
