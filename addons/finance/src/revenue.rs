@@ -542,10 +542,11 @@ async fn modify(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result<Value
     }
     let obligations = reallocate(obligations, price, catch_up, before, co.precision)?;
     let child = hc.ctx.schema.entity("RevenueObligation").cloned().ok_or_else(|| Error::internal("RevenueObligation"))?;
-    let keep = |r: Doc| -> Doc { r.into_iter().filter(|(k, _)| k == "id" || child.field(k).is_some()).collect() };
+    // Only the row's id and its own fields: the engine's row keys (`idx`, the parent's) are set by the store.
+    let keep = |r: Doc| -> Doc { r.into_iter().filter(|(k, _)| k == "id" || (k != "idx" && child.field(k).is_some())).collect() };
     let stored: Vec<Doc> = obligations.into_iter().map(keep).collect();
     hc.kernel.set_child_rows_tx(&sys(hc.ctx), hc.tx, ENTITY, "obligations", cid, stored).await?;
-    let mut history = rows(&c, "modifications");
+    let mut history: Vec<Doc> = rows(&c, "modifications").into_iter().map(|r| r.into_iter().filter(|(k, _)| k != "idx").collect()).collect();
     history.push(
         json!({"changed_on": on.to_string(), "treatment": if catch_up { "Catch-up" } else { "Prospective" }, "old_price": money(old_price), "new_price": money(price), "reason": reason})
             .as_object()
