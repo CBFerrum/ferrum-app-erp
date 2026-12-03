@@ -1,6 +1,7 @@
 # The amounts a purchase order's approval reads (OP-21). The policy is the package's (`approvals:` in package.yaml),
 # off until Ask for Approval is ticked; its value bands are here, for the workspace to change without touching it.
 - name: PurchaseApprovalSettings
+  agent: {money: false, decides: true, sends: false}
   label: Purchase Approval Settings
   kind: settings
   module: buying

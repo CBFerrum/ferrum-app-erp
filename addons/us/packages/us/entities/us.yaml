@@ -1,4 +1,5 @@
 - name: UsTaxRate
+  agent: {money: false, decides: true, sends: false}
   # A ZIP code's sales tax rate from a day on: the state's, the county's, the city's and special
   # districts', from a state's rate table (US Rate Table) or entered by hand.
   label: US Sales Tax Rate
@@ -21,6 +22,7 @@
   list: {columns: [state, zip, region, combined_rate, valid_from], sort: zip asc}
 
 - name: UsRateTable
+  agent: {money: false, decides: true, sends: false}
   # A state's rate table as published: one line per ZIP code. Submitting it writes their rates
   # (US Sales Tax Rate) from its date on; cancelling it takes them back.
   label: US Rate Table
@@ -38,6 +40,7 @@
   list: {columns: [state, valid_from, zip_count, source], sort: valid_from desc}
 
 - name: UsTaxability
+  agent: {money: false, decides: true, sends: false}
   # How a kind of product (its tax code) is taxed in a state where that differs from tangible
   # goods': groceries, clothing, software, services.
   label: US Product Taxability
@@ -55,6 +58,7 @@
   list: {columns: [state, tax_code, taxable, rate, note], sort: state asc}
 
 - name: UsExemptionCertificate
+  agent: {money: false, decides: true, sends: false}
   # A customer's certificate that its purchases in the states it lists are exempt (resale,
   # government, charities...). Sales into those states while it is valid carry no sales tax.
   label: US Exemption Certificate

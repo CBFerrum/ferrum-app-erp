@@ -18,6 +18,7 @@
     - {name: amount_difference, type: currency, read_only: true, no_copy: true, in_list: true}
 
 - name: StockReconciliation
+  agent: {money: false, decides: true, sends: false}
   label: Stock Reconciliation
   kind: document
   module: stock_ops

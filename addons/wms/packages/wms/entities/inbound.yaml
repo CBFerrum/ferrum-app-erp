@@ -14,6 +14,7 @@
     - {name: po_line, type: data}
 
 - name: InboundShipment
+  agent: {money: false, decides: false, sends: false}
   label: Inbound Shipment
   label_plural: Inbound Shipments
   kind: document

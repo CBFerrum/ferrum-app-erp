@@ -1,4 +1,5 @@
 - name: WarehouseTask
+  agent: {money: false, decides: false, sends: false}
   label: Warehouse Task
   label_plural: Warehouse Tasks
   kind: master
@@ -56,6 +57,7 @@
     - {name: customer, type: data, fetch_from: sales_order.customer_name, read_only: true, in_list: true}
 
 - name: PickWave
+  agent: {money: false, decides: false, sends: false}
   label: Pick Wave
   label_plural: Pick Waves
   kind: document
@@ -73,5 +75,5 @@
     - {name: shortfall, type: json, read_only: true, no_copy: true, description: "What could not be allocated, item by item"}
   actions:
     - {name: release, label: Release, permission: write, condition: "doc.status == 'Draft'",
-       contract: {effect: transactional_action, returns: {type: object, properties: {tasks: {type: integer}, shortfall: {type: array, items: {type: object}}}}, completion: "The wave is Released: its orders' open lines are allocated by the warehouse's rule, pick tasks are opened (one trip per bin under Batch) and a shipment is prepared for each order; what could not be allocated is in shortfall, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {tasks: {type: integer}, shortfall: {type: array, items: {type: object}}}}, completion: "The wave is Released: its orders' open lines are allocated by the warehouse's rule, pick tasks are opened (one trip per bin under Batch) and a shipment is prepared for each order; what could not be allocated is in shortfall, committed with this receipt"}}
   list: {columns: [number, warehouse, planned_on, strategy, status], sort: planned_on desc}

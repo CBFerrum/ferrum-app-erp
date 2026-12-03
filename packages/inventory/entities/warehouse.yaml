@@ -1,4 +1,5 @@
 - name: Warehouse
+  agent: {money: false, decides: true, sends: false}
   label: Warehouse
   kind: master
   module: masters

@@ -19,6 +19,7 @@
     - {name: received_qty, type: decimal, read_only: true, no_copy: true, description: "In stock units: received, or produced by the work orders"}
 
 - name: MaterialRequest
+  agent: {money: false, decides: false, sends: false}
   label: Material Request
   kind: document
   module: procurement
@@ -70,9 +71,9 @@
            contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: StockEntry}, id: {type: string, format: uuid, x-ferrum-link: StockEntry}, number: {type: [string, "null"]}}}, completion: "A draft Stock Entry of the open lines' remaining quantities exists, for a caller allowed to create one, committed with this receipt"}}
     - {name: stop, label: Stop, docstatus: [1], permission: submit, condition: "doc.status != 'Stopped' && doc.per_ordered < 100.0",
        confirm: "Stop this request? Nothing more can be ordered against it until it is resumed.",
-       contract: {effect: transactional_action, returns: {type: object, properties: {status: {type: string}}}, completion: "The request is Stopped: nothing more can be ordered or moved against it until it is resumed, committed with this receipt", compensate_with: resume}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {status: {type: string}}}, completion: "The request is Stopped: nothing more can be ordered or moved against it until it is resumed, committed with this receipt", compensate_with: resume}}
     - {name: resume, label: Resume, docstatus: [1], permission: submit, condition: "doc.status == 'Stopped'",
-       contract: {effect: transactional_action, returns: {type: object, properties: {status: {type: string}}}, completion: "The request is open again, its status following what was ordered and received, committed with this receipt", compensate_with: stop}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {status: {type: string}}}, completion: "The request is open again, its status following what was ordered and received, committed with this receipt", compensate_with: stop}}
   form:
     - {label: Request, columns: 2, fields: [company, material_request_type, transaction_date, schedule_date, requested_by, customer]}
     - {label: Warehouses, columns: 2, fields: [set_warehouse, set_from_warehouse]}

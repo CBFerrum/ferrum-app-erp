@@ -1,4 +1,5 @@
 - name: PricingRule
+  agent: {money: false, decides: true, sends: false}
   label: Pricing Rule
   kind: master
   module: selling
@@ -138,6 +139,7 @@
     - {name: tax_categories, type: json, read_only: true, description: "Each tax account's category and exemption reason for the line"}
 
 - name: SalesOrder
+  agent: {money: false, decides: false, sends: false}
   label: Sales Order
   kind: document
   module: selling
@@ -203,9 +205,9 @@
         returns: {type: object, properties: {orders: {type: array, items: {type: object, properties: {entity: {type: string, const: PurchaseOrder}, id: {type: string, format: uuid, x-ferrum-link: PurchaseOrder}, number: {type: [string, "null"]}, supplier: {type: string, format: uuid}}}}}}
         completion: "A draft purchase order per supplier for the lines the supplier delivers that are not yet ordered, shipped to the customer, exists for a caller allowed to create one, committed with this receipt"
     - {name: make_delivery_note, label: Create Delivery Note, docstatus: [1], permission: read, condition: "doc.per_delivered < 100.0 && doc.status != 'Closed'",
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: DeliveryNote}, id: {type: string, format: uuid, x-ferrum-link: DeliveryNote}, number: {type: [string, "null"]}}}, completion: "A draft Delivery Note of what is still open to deliver on the order exists, its lines pointing back to the order's, for a caller allowed to create one; nothing is delivered until it is submitted, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: DeliveryNote}, id: {type: string, format: uuid, x-ferrum-link: DeliveryNote}, number: {type: [string, "null"]}}}, completion: "A draft Delivery Note of what is still open to deliver on the order exists, its lines pointing back to the order's, for a caller allowed to create one; nothing is delivered until it is submitted, committed with this receipt"}}
     - {name: make_sales_invoice, label: Create Sales Invoice, docstatus: [1], permission: read, condition: "doc.per_billed < 100.0 && doc.status != 'Closed'",
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: SalesInvoice}, id: {type: string, format: uuid, x-ferrum-link: SalesInvoice}, number: {type: [string, "null"]}}}, completion: "A draft Sales Invoice of what is still open to bill on the order exists, its lines pointing back to the order's, for a caller allowed to create one; nothing is billed until it is submitted, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: SalesInvoice}, id: {type: string, format: uuid, x-ferrum-link: SalesInvoice}, number: {type: [string, "null"]}}}, completion: "A draft Sales Invoice of what is still open to bill on the order exists, its lines pointing back to the order's, for a caller allowed to create one; nothing is billed until it is submitted, committed with this receipt"}}
     - name: update_items
       label: Update Items
       docstatus: [1]
@@ -224,13 +226,13 @@
         returns: {type: object, properties: {status: {type: [string, "null"]}, grand_total: {type: [string, "null"]}, changes: {type: array, items: {type: string}}}}
         completion: "The submitted order's lines are changed as asked (a quantity, a price, a line added or removed, the delivery date), never below what was delivered or billed, its totals, stock held and promotions follow and each change is in the audit trail, committed with this receipt"
     - {name: close, label: Close, docstatus: [1], permission: submit, condition: "doc.status != 'Closed'",
-       contract: {effect: transactional_action, returns: {type: object, properties: {status: {type: string}}}, completion: "The order is Closed: what was still open on each line is recorded as closed short, and the stock it held is released, committed with this receipt", compensate_with: reopen}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {status: {type: string}}}, completion: "The order is Closed: what was still open on each line is recorded as closed short, and the stock it held is released, committed with this receipt", compensate_with: reopen}}
     - {name: reopen, label: Re-open, docstatus: [1], permission: submit, condition: "doc.status == 'Closed'",
-       contract: {effect: transactional_action, returns: {type: object, properties: {status: {type: string}}}, completion: "The order is open again: the quantities closed short are cleared and its status and percentages follow what was delivered and billed, committed with this receipt", compensate_with: close}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {status: {type: string}}}, completion: "The order is open again: the quantities closed short are cleared and its status and percentages follow what was delivered and billed, committed with this receipt", compensate_with: close}}
     - {name: reserve_stock, label: Reserve Stock, docstatus: [1], permission: submit, condition: "doc.status != 'Closed' && doc.per_delivered < 100.0",
-       contract: {effect: transactional_action, returns: {type: object, properties: {lines: {type: array, items: {type: object, properties: {line: {type: string, format: uuid}, reserved: {type: string}, backorder: {type: string}}}}}}, completion: "Each open stock line of the order holds what is free in its warehouse under the item's Hold policy and the rest is back-ordered, committed with this receipt", compensate_with: release_stock}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {lines: {type: array, items: {type: object, properties: {line: {type: string, format: uuid}, reserved: {type: string}, backorder: {type: string}}}}}}, completion: "Each open stock line of the order holds what is free in its warehouse under the item's Hold policy and the rest is back-ordered, committed with this receipt", compensate_with: release_stock}}
     - {name: release_stock, label: Release Reservation, docstatus: [1], permission: submit, condition: "doc.status != 'Closed'",
-       contract: {effect: transactional_action, returns: {type: object, properties: {released: {type: integer}}}, completion: "Every line of the order gives back what it held and holds nothing, committed with this receipt", compensate_with: reserve_stock}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {released: {type: integer}}}, completion: "Every line of the order gives back what it held and holds nothing, committed with this receipt", compensate_with: reserve_stock}}
   list: {columns: [number, customer_name, posting_date, grand_total, status], sort: posting_date desc}
 
 - name: DeliveryNoteItem
@@ -266,6 +268,7 @@
     - {name: tax_categories, type: json, read_only: true, description: "Each tax account's category and exemption reason for the line"}
 
 - name: DeliveryNote
+  agent: {money: false, decides: true, sends: false}
   label: Delivery Note
   kind: document
   module: selling
@@ -314,14 +317,14 @@
        description: "Lets this delivery through over the customer's credit limit; filled in by someone allowed to release credit, and kept"}
   actions:
     - {name: make_sales_invoice, label: Create Sales Invoice, docstatus: [1], permission: read, condition: "doc.per_billed < 100.0 && !doc.is_return",
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: SalesInvoice}, id: {type: string, format: uuid, x-ferrum-link: SalesInvoice}, number: {type: [string, "null"]}}}, completion: "A draft Sales Invoice of what this delivery has not billed yet exists, its lines pointing back to the delivery's, with the carrier labels charged to the customer, for a caller allowed to create one; nothing is billed until it is submitted, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: SalesInvoice}, id: {type: string, format: uuid, x-ferrum-link: SalesInvoice}, number: {type: [string, "null"]}}}, completion: "A draft Sales Invoice of what this delivery has not billed yet exists, its lines pointing back to the delivery's, with the carrier labels charged to the customer, for a caller allowed to create one; nothing is billed until it is submitted, committed with this receipt"}}
     - {name: make_sales_return, label: Create Return, docstatus: [1], permission: read, condition: "!doc.is_return",
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: DeliveryNote}, id: {type: string, format: uuid, x-ferrum-link: DeliveryNote}, number: {type: [string, "null"]}}}, completion: "A draft return Delivery Note of what can still come back exists against this delivery, for a caller allowed to create one; no stock moves until it is submitted, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: DeliveryNote}, id: {type: string, format: uuid, x-ferrum-link: DeliveryNote}, number: {type: [string, "null"]}}}, completion: "A draft return Delivery Note of what can still come back exists against this delivery, for a caller allowed to create one; no stock moves until it is submitted, committed with this receipt"}}
     - {name: make_carrier_shipment, label: Ship by Carrier, docstatus: [1], permission: read, condition: "!doc.is_return",
        params: [{name: carrier, type: link, to: CarrierConnection, label: Carrier, description: "The company's only enabled connection when empty"},
                 {name: weight, label: Weight, required: true, description: "Of the first parcel, in the connection's weight unit; add more parcels on the shipment"},
                 {name: length, label: Length}, {name: width, label: Width}, {name: height, label: Height}],
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: CarrierShipment}, id: {type: string, format: uuid, x-ferrum-link: CarrierShipment}, number: {type: [string, "null"]}}}, completion: "A draft Carrier Shipment of this delivery with one parcel of the weight given exists, for a caller allowed to create one; the carrier is not contacted, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: CarrierShipment}, id: {type: string, format: uuid, x-ferrum-link: CarrierShipment}, number: {type: [string, "null"]}}}, completion: "A draft Carrier Shipment of this delivery with one parcel of the weight given exists, for a caller allowed to create one; the carrier is not contacted, committed with this receipt"}}
   list: {columns: [number, customer_name, posting_date, grand_total, status], sort: posting_date desc}
 
 - name: SalesInvoiceItem
@@ -383,6 +386,7 @@
     - {name: stored_value_secret, type: data, read_only: true, hidden: true, no_copy: true}
 
 - name: SalesInvoice
+  agent: {money: {amount: grand_total, currency: currency}, decides: true, sends: false}
   label: Sales Invoice
   kind: document
   module: selling
@@ -479,21 +483,21 @@
        message: "A debit note names the invoice it charges more on, and is not a credit note"}
   actions:
     - {name: make_payment, label: Record Payment, docstatus: [1], permission: read, condition: "doc.outstanding_amount > 0.0",
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: PaymentEntry}, id: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, number: {type: [string, "null"]}}}, completion: "A draft Payment Entry for the invoice's outstanding amount exists, allocated to it, for a caller allowed to create one; nothing is posted until it is submitted, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: PaymentEntry}, id: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, number: {type: [string, "null"]}}}, completion: "A draft Payment Entry for the invoice's outstanding amount exists, allocated to it, for a caller allowed to create one; nothing is posted until it is submitted, committed with this receipt"}}
     - {name: make_refund, label: Refund, docstatus: [1], permission: read, condition: "doc.is_return && doc.outstanding_amount < 0.0",
        params: [{name: store_credit, label: Into New Store Credit, type: link, to: StoredValueKind,
                  description: "Refund onto a new account of this kind held by the customer, instead of money. Empty: back onto the stored value that paid the sale, when its kind says so, else in money"}],
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: PaymentEntry}, id: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, number: {type: [string, "null"]}}}, completion: "A draft refund Payment Entry for the credit left on this credit note exists, allocated to it (onto stored value when the sale was paid with it or a store-credit kind is given), for a caller allowed to create one; nothing is posted until it is submitted, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: PaymentEntry}, id: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, number: {type: [string, "null"]}}}, completion: "A draft refund Payment Entry for the credit left on this credit note exists, allocated to it (onto stored value when the sale was paid with it or a store-credit kind is given), for a caller allowed to create one; nothing is posted until it is submitted, committed with this receipt"}}
     - {name: make_credit_note, label: Create Credit Note, docstatus: [1], permission: read, condition: "!doc.is_return",
        params: [{name: credit_percent, type: data, label: Credit of Price Only (%),
                  description: "Empty: the goods come back, for what is still returnable. A figure (10): no goods come back, and that share of each line's price is credited"}],
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: SalesInvoice}, id: {type: string, format: uuid, x-ferrum-link: SalesInvoice}, number: {type: [string, "null"]}}}, completion: "A draft credit note against the invoice exists, for the goods that can still come back or the share of price given, for a caller allowed to create one; nothing is posted until it is submitted, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: SalesInvoice}, id: {type: string, format: uuid, x-ferrum-link: SalesInvoice}, number: {type: [string, "null"]}}}, completion: "A draft credit note against the invoice exists, for the goods that can still come back or the share of price given, for a caller allowed to create one; nothing is posted until it is submitted, committed with this receipt"}}
     - {name: make_debit_note, label: Create Debit Note, docstatus: [1], permission: read, condition: "!doc.is_return",
        params: [{name: charge_percent, type: data, label: Charge on the Price (%),
                  description: "Empty: the lines as invoiced, to change to what was charged short. A figure (5): that share of each line's price is charged on top"}],
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: SalesInvoice}, id: {type: string, format: uuid, x-ferrum-link: SalesInvoice}, number: {type: [string, "null"]}}}, completion: "A draft debit note against the invoice exists, its lines as invoiced or at the share of price given, for a caller allowed to create one; nothing is posted until it is submitted, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: SalesInvoice}, id: {type: string, format: uuid, x-ferrum-link: SalesInvoice}, number: {type: [string, "null"]}}}, completion: "A draft debit note against the invoice exists, its lines as invoiced or at the share of price given, for a caller allowed to create one; nothing is posted until it is submitted, committed with this receipt"}}
     - {name: make_inter_company_invoice, label: Create Purchase Invoice in the Group Company, docstatus: [1], permission: read, condition: "doc.customer_company != null && !doc.is_return",
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: PurchaseInvoice}, id: {type: string, format: uuid, x-ferrum-link: PurchaseInvoice}, number: {type: [string, "null"]}}}, completion: "A draft Purchase Invoice of the sale exists in the books of the group company that is the customer, from the supplier that represents the seller, for a caller allowed to create one; none is made while one stands, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: PurchaseInvoice}, id: {type: string, format: uuid, x-ferrum-link: PurchaseInvoice}, number: {type: [string, "null"]}}}, completion: "A draft Purchase Invoice of the sale exists in the books of the group company that is the customer, from the supplier that represents the seller, for a caller allowed to create one; none is made while one stands, committed with this receipt"}}
   list: {columns: [number, customer_name, posting_date, grand_total, outstanding_amount, status], sort: posting_date desc}
 
 - name: AppliedPromotion
@@ -532,6 +536,7 @@
     - {name: place, type: data, in_list: true, description: "Another place an app names a sale by (a register's id): it fills the place on the sale"}
 
 - name: Promotion
+  agent: {money: false, decides: true, sends: false}
   label: Promotion
   kind: master
   module: selling
@@ -575,6 +580,7 @@
   list: {columns: [title, gives, priority, valid_from, valid_upto], sort: priority desc}
 
 - name: PromotionCode
+  agent: {money: false, decides: false, sends: false}
   label: Promotion Code
   kind: master
   module: selling

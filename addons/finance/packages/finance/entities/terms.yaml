@@ -26,6 +26,7 @@
     - {name: received_account, type: link, to: Account, link_filters: {company: {from: company}, is_group: false}, in_list: true, label: Discount Received Account, description: "Suppliers' early-payment discounts: income"}
 
 - name: PaymentTermsTemplate
+  agent: {money: false, decides: false, sends: false}
   label: Payment Terms Template
   module: finance
   kind: master

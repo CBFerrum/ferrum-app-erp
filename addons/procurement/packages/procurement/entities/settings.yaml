@@ -1,4 +1,5 @@
 - name: ProcurementSettings
+  agent: {money: false, decides: true, sends: false}
   label: Procurement Settings
   kind: settings
   module: procurement

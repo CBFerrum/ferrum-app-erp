@@ -25,6 +25,7 @@
     - {name: amount, type: currency, read_only: true, in_list: true, label: In the Company's Currency, description: "Debit positive, credit negative"}
 
 - name: ExchangeRevaluation
+  agent: {money: false, decides: true, sends: false}
   label: Exchange Revaluation
   module: finance
   kind: document

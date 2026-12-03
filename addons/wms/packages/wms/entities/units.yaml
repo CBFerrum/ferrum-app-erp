@@ -1,4 +1,5 @@
 - name: HandlingUnitType
+  agent: {money: false, decides: false, sends: false}
   label: Handling Unit Type
   kind: master
   module: wms
@@ -12,6 +13,7 @@
   list: {columns: [type_name, kind, max_weight_kg], sort: type_name asc}
 
 - name: HandlingUnit
+  agent: {money: false, decides: false, sends: false}
   label: Handling Unit
   label_plural: Handling Units
   kind: master

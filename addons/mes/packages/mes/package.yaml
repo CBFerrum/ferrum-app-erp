@@ -3,6 +3,7 @@ version: 0.2.1
 label: Manufacturing Execution
 description: Approved revisions, release gates, execution events, lot genealogy and OEE
 depends: [manufacturing, mfg_ops, quality, ops]
+plain_tables: [mes_event, mes_genealogy, mes_reservation]
 field_prefix: mes_
 
 modules:

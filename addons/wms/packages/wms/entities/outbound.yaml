@@ -13,6 +13,7 @@
     - {name: handed_over_qty, type: decimal, read_only: true, no_copy: true, in_list: true, description: "What has already left, in earlier parcels"}
 
 - name: Shipment
+  agent: {money: false, decides: false, sends: false}
   label: Shipment
   label_plural: Shipments
   kind: master
@@ -59,6 +60,7 @@
     - {name: rate, type: currency, min: "0", description: "Value taken back into stock"}
 
 - name: ReturnAuthorization
+  agent: {money: false, decides: true, sends: false}
   label: Return Authorization
   label_plural: Return Authorizations
   kind: document

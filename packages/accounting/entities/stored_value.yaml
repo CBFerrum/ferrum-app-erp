@@ -9,6 +9,7 @@
     - {name: item, type: link, to: Item, required: true, in_list: true}
 
 - name: StoredValueKind
+  agent: {money: false, decides: true, sends: false}
   label: Stored Value Kind
   kind: master
   module: accounting
@@ -101,11 +102,12 @@
       permission: read
       hidden: true
       params:
-        - {name: amount, label: Amount or Units, required: true}
+        - {name: amount, type: decimal, label: Amount or Units, required: true}
         - {name: reason, label: Reason, required: true}
         - {name: holder, label: Customer, type: link, to: Customer}
         - {name: proof, label: Proof, description: "From prove (issue): the new card's code and PIN; without one its code is shown to no one"}
       contract:
+        agent: {money: {amount: params.amount, currency: doc.currency}, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {account: {type: string, format: uuid}, entry: {type: string, format: uuid}, balance: {type: string}}}
         completion: "The account holds the value, booked against the kind's Adjustment Account, committed with this receipt"
@@ -117,9 +119,10 @@
       params:
         - {name: proof, label: Proof, required: true, description: "From prove (redeem): the card's code and PIN"}
         - {name: invoice, label: Sales Invoice, type: link, to: SalesInvoice, required: true}
-        - {name: amount, label: Amount, description: "Money taken; the invoice's outstanding amount, up to the balance, when empty"}
+        - {name: amount, type: decimal, label: Amount, description: "Money taken; the invoice's outstanding amount, up to the balance, when empty"}
         - {name: units, label: Units, description: "For a kind that holds units"}
       contract:
+        agent: {money: {amount: params.amount, currency: doc.currency}, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {payment: {type: string, format: uuid}, entry: {type: string, format: uuid}, amount: {type: string}, balance: {type: string}}}
         completion: "A submitted payment entry pays the invoice from the account, committed with this receipt"
@@ -131,9 +134,10 @@
       params:
         - {name: credit_note, label: Credit Note, type: link, to: SalesInvoice, required: true}
         - {name: proof, label: Proof, description: "From prove (refund): the card to load, or a new card's code and PIN; a new account of this kind, held by the customer, when empty"}
-        - {name: amount, label: Amount, description: "The credit note's credit left when empty"}
+        - {name: amount, type: decimal, label: Amount, description: "The credit note's credit left when empty"}
         - {name: units, label: Units, description: "For a kind that holds units"}
       contract:
+        agent: {money: {amount: params.amount, currency: doc.currency}, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {payment: {type: string, format: uuid}, account: {type: string, format: uuid}, entry: {type: string, format: uuid}, balance: {type: string}}}
         completion: "A submitted refund puts the credit note's value onto the account, committed with this receipt"
@@ -146,8 +150,9 @@
         - {name: proof, label: Proof, required: true, description: "From prove (transfer): the card the value leaves, with its PIN"}
         - {name: to_proof, label: To Proof, description: "From prove (transfer_to): a card of this kind, or a new card's code; a new account whose code nobody sees (the customer's, say) when empty"}
         - {name: holder, label: To Customer, type: link, to: Customer}
-        - {name: amount, label: Amount or Units, description: "The whole balance when empty"}
+        - {name: amount, type: decimal, label: Amount or Units, description: "The whole balance when empty"}
       contract:
+        agent: {money: {amount: params.amount, currency: doc.currency}, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {account: {type: string, format: uuid}, to_account: {type: string, format: uuid}, entry: {type: string, format: uuid}, balance: {type: string}}}
         completion: "The value is on the other account, committed with this receipt"
@@ -159,8 +164,9 @@
       params:
         - {name: proof, label: Proof, required: true, description: "From prove (hold): the card's code and PIN"}
         - {name: order, label: Sales Order, type: link, to: SalesOrder, required: true}
-        - {name: amount, label: Amount, required: true}
+        - {name: amount, type: decimal, label: Amount, required: true}
       contract:
+        agent: {money: {amount: params.amount, currency: doc.currency}, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {hold: {type: string, format: uuid}, account: {type: string, format: uuid}, amount: {type: string},
                   held: {type: string}, available: {type: string}, expires_at: {type: string}}}
@@ -173,6 +179,7 @@
       params:
         - {name: hold, label: Hold, required: true, description: "The hold that hold returned"}
       contract:
+        agent: {money: false, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {hold: {type: string, format: uuid}, state: {type: string}, available: {type: string}}}
         completion: "The hold is released and its amount available again; one already ended is left as it is"
@@ -183,12 +190,14 @@
       params:
         - {name: entry, label: Entry, required: true, description: "The entry an issue, redemption, refund or transfer returned"}
       contract:
+        agent: {money: false, destructive: true, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {reversed: {type: string, format: uuid}}}
         completion: "What the entry did is undone (a payment it made is cancelled), committed with this receipt"
   list: {columns: [kind_name, company, holds, held_by], sort: kind_name asc}
 
 - name: StoredValueAccount
+  agent: {money: false, decides: true, sends: false}
   label: Stored Value Account
   kind: master
   module: accounting
@@ -212,23 +221,23 @@
     - {name: state, type: select, options: [Active, Blocked, Expired, Used Up], default: Active, read_only: true, in_list: true, in_filter: true}
   actions:
     - {name: block, label: Block, permission: write, condition: "doc.state == 'Active'", confirm: "Block it? Nothing can be taken from or put onto it until it is unblocked.",
-      contract: {effect: transactional_action, returns: {type: object, properties: {account: {type: string, format: uuid, x-ferrum-link: StoredValueAccount}, state: {type: string}}}, completion: "The account is Blocked: nothing can be taken from or put onto it until it is unblocked, committed with this receipt", compensate_with: unblock}}
+      contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {account: {type: string, format: uuid, x-ferrum-link: StoredValueAccount}, state: {type: string}}}, completion: "The account is Blocked: nothing can be taken from or put onto it until it is unblocked, committed with this receipt", compensate_with: unblock}}
     - {name: unblock, label: Unblock, permission: write, condition: "doc.state == 'Blocked'",
-      contract: {effect: transactional_action, returns: {type: object, properties: {account: {type: string, format: uuid, x-ferrum-link: StoredValueAccount}, state: {type: string}}}, completion: "The account is usable again (Used Up when nothing is left on it), committed with this receipt", compensate_with: block}}
+      contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {account: {type: string, format: uuid, x-ferrum-link: StoredValueAccount}, state: {type: string}}}, completion: "The account is usable again (Used Up when nothing is left on it), committed with this receipt", compensate_with: block}}
     - name: new_code
       label: New Code
       permission: write
       confirm: "Give it a new code? The old code stops working; the new one (and a new PIN, for a kind that needs one) is shown once."
       params:
         - {name: proof, label: Proof, secret: true, description: "From its kind's prove (new_code), for a code and PIN of the holder's choosing; both are made here when empty"}
-      contract: {effect: transactional_action, returns: {type: object, properties: {account: {type: string, format: uuid, x-ferrum-link: StoredValueAccount}, code: {type: [string, "null"]}, pin: {type: [string, "null"]}}}, completion: "The account has a new code (and PIN, for a kind that needs one) and the old code no longer works; a code and PIN made here are in this answer only", answer_once: {fields: [code, pin], then: "Make a new code with New Code"}}
+      contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {account: {type: string, format: uuid, x-ferrum-link: StoredValueAccount}, code: {type: [string, "null"]}, pin: {type: [string, "null"]}}}, completion: "The account has a new code (and PIN, for a kind that needs one) and the old code no longer works; a code and PIN made here are in this answer only", answer_once: {fields: [code, pin], then: "Make a new code with New Code"}}
     - name: adjust
       label: Adjust
       permission: write
       params:
         - {name: amount, label: Amount or Units, required: true, description: "Positive adds, negative takes away"}
         - {name: reason, label: Reason, required: true}
-      contract: {effect: transactional_action, returns: {type: object, properties: {account: {type: string, format: uuid, x-ferrum-link: StoredValueAccount}, entry: {type: string, format: uuid}, balance: {type: string}}}, completion: "The account's balance is changed by the amount and the change is booked against the kind's Adjustment Account, committed with this receipt"}
+      contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {account: {type: string, format: uuid, x-ferrum-link: StoredValueAccount}, entry: {type: string, format: uuid}, balance: {type: string}}}, completion: "The account's balance is changed by the amount and the change is booked against the kind's Adjustment Account, committed with this receipt"}
     - name: cash_out
       label: Cash Out
       permission: write
@@ -236,5 +245,5 @@
       params:
         - {name: amount, label: Amount, description: "The whole balance when empty"}
         - {name: paid_from, label: Paid From, type: link, to: Account, required: true, description: "The bank or cash account the money leaves"}
-      contract: {effect: transactional_action, returns: {type: object, properties: {account: {type: string, format: uuid, x-ferrum-link: StoredValueAccount}, entry: {type: string, format: uuid}, balance: {type: string}}}, completion: "The amount leaves the account and is paid out of the named bank or cash account in the ledger, committed with this receipt"}
+      contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {account: {type: string, format: uuid, x-ferrum-link: StoredValueAccount}, entry: {type: string, format: uuid}, balance: {type: string}}}, completion: "The amount leaves the account and is paid out of the named bank or cash account in the ledger, committed with this receipt"}
   list: {columns: [code_hint, kind, holder, balance, expires_on, state], sort: issued_on desc}
