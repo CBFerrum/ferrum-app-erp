@@ -9,6 +9,7 @@
     - {name: unit, type: data, in_list: true}
 
 - name: ProductionRevision
+  agent: {money: false, decides: true, sends: false}
   label: Production Revision
   label_plural: Production Revisions
   kind: master
@@ -33,6 +34,7 @@
   list: {columns: [item, revision, bom, status], sort: revision desc}
 
 - name: OperatorQualification
+  agent: {money: false, decides: true, sends: false}
   label: Operator Qualification
   label_plural: Operator Qualifications
   kind: master
@@ -47,6 +49,7 @@
   list: {columns: [user_email, operation, valid_until], sort: valid_until asc}
 
 - name: DowntimeReason
+  agent: {money: false, decides: false, sends: false}
   label: Downtime Reason
   label_plural: Downtime Reasons
   kind: master
@@ -59,6 +62,7 @@
   list: {columns: [reason, category, planned], sort: reason asc}
 
 - name: ProductionRun
+  agent: {money: false, decides: false, sends: false}
   label: Production Run
   label_plural: Production Runs
   kind: document

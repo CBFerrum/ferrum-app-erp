@@ -1,4 +1,5 @@
 - name: EuVatRate
+  agent: {money: false, decides: true, sends: false}
   # A member state's VAT rate from a day on: the Commission's TEDB keeps them (and the goods and
   # services each reduced rate is for); "Update EU VAT Rates" on a company fetches them.
   label: EU VAT Rate

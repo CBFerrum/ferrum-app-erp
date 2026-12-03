@@ -6,6 +6,7 @@
     - {name: abbr, type: data, label: Abbreviation, required: true, in_list: true, max_length: 20, description: Used in variant item codes}
 
 - name: ItemAttribute
+  agent: {money: false, decides: false, sends: false}
   label: Item Attribute
   kind: master
   module: stock_ops
@@ -43,6 +44,7 @@
     - {name: description, type: text}
 
 - name: ProductBundle
+  agent: {money: false, decides: false, sends: false}
   label: Product Bundle
   kind: master
   module: stock_ops

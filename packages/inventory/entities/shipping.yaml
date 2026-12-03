@@ -17,6 +17,7 @@
   list: {columns: [template_name, proven, disabled], sort: template_name asc}
 
 - name: CarrierConnection
+  agent: {money: false, decides: true, sends: false}
   label: Carrier Connection
   kind: master
   module: inventory
@@ -64,6 +65,7 @@
     - {name: contents, type: data}
 
 - name: CarrierShipment
+  agent: {money: false, decides: false, sends: false}
   label: Carrier Shipment
   kind: document
   module: inventory
@@ -95,16 +97,17 @@
   actions:
     - {name: get_rates, label: Get Rates, permission: write, condition: "doc.tracking_number == null && doc.status != 'Cancelled'",
        params: [{name: carrier, type: link, to: CarrierConnection, label: Carrier, description: "Ask this carrier; empty: the shipment's"}],
-       contract: {effect: external_effect, unknown_outcome: reconcile, returns: {type: object, properties: {rates: {type: array, items: {type: object, properties: {carrier: {type: string, format: uuid}, carrier_name: {type: [string, "null"]}, service: {type: string}, amount: {type: string}, currency: {type: [string, "null"]}, days: {type: [integer, "null"]}, id: {type: [string, "null"]}}}}}}, completion: "The carrier was asked for rates for the shipment's parcels and its offers are on the shipment beside the other carriers', which is Rated; a service chosen from this carrier is cleared; an answer lost on the way is asked for again"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: external_effect, unknown_outcome: reconcile, returns: {type: object, properties: {rates: {type: array, items: {type: object, properties: {carrier: {type: string, format: uuid}, carrier_name: {type: [string, "null"]}, service: {type: string}, amount: {type: string}, currency: {type: [string, "null"]}, days: {type: [integer, "null"]}, id: {type: [string, "null"]}}}}}}, completion: "The carrier was asked for rates for the shipment's parcels and its offers are on the shipment beside the other carriers', which is Rated; a service chosen from this carrier is cleared; an answer lost on the way is asked for again"}}
     - {name: choose_rate, label: Choose Rate, permission: write, condition: "doc.status == 'Rated'",
        params: [{name: service, label: Service, required: true, description: "One of the rates offered, by its service"},
                 {name: carrier, type: link, to: CarrierConnection, label: Carrier, description: "Whose offer; empty: the shipment's carrier"}],
-       contract: {effect: transactional_action, returns: {type: object, properties: {carrier: {type: string, format: uuid}, carrier_name: {type: [string, "null"]}, service: {type: string}, amount: {type: string}, currency: {type: [string, "null"]}, days: {type: [integer, "null"]}, id: {type: [string, "null"]}}}, completion: "The shipment's carrier, service, rate and transit days are the chosen offer's; no label is bought, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {carrier: {type: string, format: uuid}, carrier_name: {type: [string, "null"]}, service: {type: string}, amount: {type: string}, currency: {type: [string, "null"]}, days: {type: [integer, "null"]}, id: {type: [string, "null"]}}}, completion: "The shipment's carrier, service, rate and transit days are the chosen offer's; no label is bought, committed with this receipt"}}
     - {name: buy_label, label: Buy Label, permission: write, condition: "doc.status == 'Rated' && doc.service != null",
        confirm: "Buy the label? The carrier charges for it.",
-       contract: {effect: external_effect, unknown_outcome: reconcile, returns: {type: object, properties: {tracking_number: {type: string}, tracking_url: {type: [string, "null"]}, file: {type: [string, "null"], format: uuid}, cost: {type: string}, already: {type: boolean}}}, completion: "The label is bought from the carrier under the shipment's key, stored and attached to the shipment with its tracking number, and its cost booked as freight where the connection says; a second press finds the label already bought", compensate_with: cancel_label}}
-    - {name: track, label: Track, permission: read, condition: "doc.tracking_number != null && doc.status != 'Cancelled'"}
+       contract: {agent: {money: {amount: doc.rate_amount, currency: doc.rate_currency}, destructive: false, decides: true}, effect: external_effect, unknown_outcome: reconcile, returns: {type: object, properties: {tracking_number: {type: string}, tracking_url: {type: [string, "null"]}, file: {type: [string, "null"], format: uuid}, cost: {type: string}, already: {type: boolean}}}, completion: "The label is bought from the carrier under the shipment's key, stored and attached to the shipment with its tracking number, and its cost booked as freight where the connection says; a second press finds the label already bought", compensate_with: cancel_label}}
+    - {name: track, label: Track, permission: write, condition: "doc.tracking_number != null && doc.status != 'Cancelled'",
+           contract: {agent: {money: false, destructive: false, decides: false}, effect: external_effect, unknown_outcome: reconcile, returns: {type: object, properties: {tracking_status: {type: string}, last_tracked_at: {type: string}, status: {type: string}, delivered_at: {type: string}}}, completion: "The carrier is asked where the parcel is and the shipment's tracking status (and its own status, when the carrier's word maps to one) is what it said, committed with this receipt"}}
     - {name: cancel_label, label: Cancel Label, permission: write, condition: "doc.tracking_number != null && doc.status != 'Cancelled' && doc.status != 'Delivered'",
        confirm: "Cancel the label with the carrier, and take back its cost?",
-       contract: {effect: external_effect, unknown_outcome: reconcile, returns: {type: object, properties: {status: {type: string}, already: {type: boolean}}}, completion: "The label is cancelled with the carrier, the freight booked for it is reversed, and the shipment is Cancelled; a label already cancelled is left as it is"}}
+       contract: {agent: {money: false, destructive: true, decides: true}, effect: external_effect, unknown_outcome: reconcile, returns: {type: object, properties: {status: {type: string}, already: {type: boolean}}}, completion: "The label is cancelled with the carrier, the freight booked for it is reversed, and the shipment is Cancelled; a label already cancelled is left as it is"}}
   list: {columns: [number, carrier, reference, service, tracking_number, status], sort: created_at desc}

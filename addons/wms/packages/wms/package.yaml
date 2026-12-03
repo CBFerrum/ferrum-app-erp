@@ -3,6 +3,7 @@ version: 0.2.1
 label: Warehouse Management
 description: Bins, handling units, positions by lot and owner, and warehouse execution on ERP's stock
 depends: [inventory, buying, selling, stock_ops, ops, quality]
+plain_tables: [wms_position, wms_move, wms_scan, wms_storage_day, wms_supply]
 field_prefix: wms_
 
 modules:

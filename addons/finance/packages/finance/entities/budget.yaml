@@ -7,6 +7,7 @@
     - {name: percentage_allocation, type: percent, required: true, min: "0", max: "100", in_list: true, label: Percentage}
 
 - name: MonthlyDistribution
+  agent: {money: false, decides: false, sends: false}
   label: Monthly Distribution
   module: finance
   kind: master
@@ -26,6 +27,7 @@
     - {name: budget_amount, type: currency, required: true, min: "0", in_list: true, label: Annual Budget}
 
 - name: Budget
+  agent: {money: false, decides: true, sends: false}
   label: Budget
   module: finance
   kind: document

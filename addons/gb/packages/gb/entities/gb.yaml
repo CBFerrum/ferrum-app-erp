@@ -1,4 +1,5 @@
 - name: GbVatReturn
+  agent: {money: false, decides: true, sends: false}
   # A VAT return for one of HMRC's periods: its nine boxes worked out from the company's
   # submitted invoices, filed through Making Tax Digital when submitted.
   label: UK VAT Return

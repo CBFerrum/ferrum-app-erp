@@ -29,6 +29,8 @@ regex = "1"
 
 [dev-dependencies]
 tokio = { workspace = true }
+# The dashboard test installs the package with Studio (as POS's stores test does).
+ferrum-studio = { git = "https://github.com/CBFerrum/Ferrum", branch = "main" }
 
 [lints]
 workspace = true

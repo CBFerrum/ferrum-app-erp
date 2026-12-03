@@ -1,4 +1,5 @@
 - name: ManagedWarehouse
+  agent: {money: false, decides: true, sends: false}
   label: Managed Warehouse
   label_plural: Managed Warehouses
   kind: master
@@ -19,10 +20,11 @@
     - {name: status, type: select, options: [Draft, Managed], default: Draft, read_only: true, no_copy: true, in_list: true}
   actions:
     - {name: start_managing, label: Start Managing, permission: write, condition: "doc.status == 'Draft'",
-       contract: {effect: transactional_action, returns: {type: object, properties: {placed: {type: integer}}}, completion: "The warehouse is managed by bins: what it holds is placed in its inbound bin position by position, and its status is Managed, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {placed: {type: integer}}}, completion: "The warehouse is managed by bins: what it holds is placed in its inbound bin position by position, and its status is Managed, committed with this receipt"}}
   list: {columns: [warehouse, site, allocation_rule, status], sort: name_of_warehouse asc}
 
 - name: StorageZone
+  agent: {money: false, decides: false, sends: false}
   label: Storage Zone
   label_plural: Storage Zones
   kind: master
@@ -41,6 +43,7 @@
   list: {columns: [zone_code, warehouse, kind, available], sort: zone_code asc}
 
 - name: StorageBin
+  agent: {money: false, decides: false, sends: false}
   label: Storage Bin
   label_plural: Storage Bins
   kind: master
@@ -73,6 +76,7 @@
   list: {columns: [bin_code, zone, kind, status], sort: pick_sequence asc}
 
 - name: ReplenishmentRule
+  agent: {money: false, decides: false, sends: false}
   label: Replenishment Rule
   label_plural: Replenishment Rules
   kind: master

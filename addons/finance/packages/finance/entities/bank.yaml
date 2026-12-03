@@ -1,4 +1,5 @@
 - name: BankAccount
+  agent: {money: false, decides: true, sends: false}
   label: Bank Account
   module: finance
   kind: master
@@ -119,6 +120,7 @@
     - {name: allocated_amount, type: currency, currency: parent.currency, required: true, in_list: true}
 
 - name: BankTransaction
+  agent: {money: false, decides: false, sends: false}
   label: Bank Transaction
   module: finance
   kind: document
@@ -155,21 +157,22 @@
     - {name: reconcile, label: Reconcile, docstatus: [1], permission: write, condition: "doc.unallocated_amount > 0.0",
        params: [{name: vouchers, type: list, label: Vouchers, required: true, description: "The vouchers this line pays or receives",
                  fields: [{name: payment_document, type: select, options: [PaymentEntry, JournalEntry], required: true, label: Voucher Type},
-                          {name: payment_entry, type: link, required: true, label: Voucher}, {name: allocated_amount, type: decimal, label: Amount}]}]}
+                          {name: payment_entry, type: link, required: true, label: Voucher}, {name: allocated_amount, type: decimal, label: Amount}]}],
+           contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {id: {type: string, format: uuid, x-ferrum-link: BankTransaction}, unallocated_amount: {type: string}, allocated_amount: {type: string}}}, completion: "The vouchers named are allocated to the bank line, the line's allocated and unallocated amounts and its status follow, and a voucher cleared in full takes the line's date as its clearance date, committed with this receipt"}}
     - {name: unreconcile, label: Undo Reconciliation, docstatus: [1], permission: write, condition: "doc.allocated_amount > 0.0",
        params: [{name: payment_entry, label: Voucher, description: "Only this voucher's allocation is undone; all of them when empty"}],
-       contract: {effect: transactional_action, returns: {type: object, properties: {id: {type: string, format: uuid, x-ferrum-link: BankTransaction}, unallocated_amount: {type: string}, allocated_amount: {type: string}}}, completion: "The allocations of the line (or of the one voucher given) are taken off it and those vouchers are no longer marked cleared, committed with this receipt", compensate_with: reconcile}}
+       contract: {agent: {money: false, destructive: true, decides: true}, effect: transactional_action, returns: {type: object, properties: {id: {type: string, format: uuid, x-ferrum-link: BankTransaction}, unallocated_amount: {type: string}, allocated_amount: {type: string}}}, completion: "The allocations of the line (or of the one voucher given) are taken off it and those vouchers are no longer marked cleared, committed with this receipt", compensate_with: reconcile}}
     - {name: make_payment_entry, label: Create Payment Entry, docstatus: [1], permission: write, condition: "doc.unallocated_amount > 0.0",
        params: [{name: customer, label: Customer, type: link, to: Customer, description: "Who paid, for money received"},
                 {name: supplier, label: Supplier, type: link, to: Supplier, description: "Who was paid, for money paid out"},
                 {name: party, label: Party, description: "The customer (money received) or supplier (money paid out); it is used instead of the two fields above when given"},
                 {name: allocate_invoices, label: Settle Open Invoices, type: check, description: "Settle the party's oldest open invoices with it; an advance otherwise"}],
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: PaymentEntry}, id: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, number: {type: [string, "null"]}}}, completion: "A Payment Entry for what is left unallocated on the line exists, submitted and reconciled with it, settling the party's oldest open invoices when asked and an advance otherwise, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: PaymentEntry}, id: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, number: {type: [string, "null"]}}}, completion: "A Payment Entry for what is left unallocated on the line exists, submitted and reconciled with it, settling the party's oldest open invoices when asked and an advance otherwise, committed with this receipt"}}
     - {name: make_journal_entry, label: Create Journal Entry, docstatus: [1], permission: write, condition: "doc.unallocated_amount > 0.0",
        params: [{name: account, label: Account, type: link, to: Account, required: true, description: "The account to book against, not the bank's own"},
                 {name: remark, label: Remark, type: text},
                 {name: cost_center, label: Cost Center, type: link, to: CostCenter}, {name: project, label: Project, type: link, to: Project}],
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: JournalEntry}, id: {type: string, format: uuid, x-ferrum-link: JournalEntry}, number: {type: [string, "null"]}}}, completion: "A balanced Journal Entry between the bank account and the account given for what is left unallocated on the line exists, submitted and reconciled with it, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: JournalEntry}, id: {type: string, format: uuid, x-ferrum-link: JournalEntry}, number: {type: [string, "null"]}}}, completion: "A balanced Journal Entry between the bank account and the account given for what is left unallocated on the line exists, submitted and reconciled with it, committed with this receipt"}}
     - name: apply_rule
       label: Book by Rule
       docstatus: [1]

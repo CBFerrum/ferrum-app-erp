@@ -13,6 +13,7 @@
     - {name: exchange_difference, type: currency, read_only: true, in_list: true, label: Exchange Gain (Loss), description: "In company currency: the two documents were booked at different rates"}
 
 - name: PaymentAllocation
+  agent: {money: false, decides: true, sends: false}
   label: Payment Allocation
   module: finance
   kind: document

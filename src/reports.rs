@@ -5,7 +5,9 @@
 use crate::periods::{self, Compare};
 use crate::util::money;
 use chrono::NaiveDate;
-use ferrum_domain::reports::{Params, ReportCompany, ReportSource, col, fy_start, param_def, period, read_tx, resolve_company, today};
+use ferrum_domain::reports::{
+    Params, ReportCompany, ReportSource, col, fy_start, param_def, period, read_tx, readable_choice, readable_columns, resolve_company, today,
+};
 use ferrum_kernel::{Ctx, Error, Kernel, Result, Tx};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -195,6 +197,56 @@ fn param(name: &str) -> Value {
     }
 }
 
+/// The journal line field a dimension's code reads: cost centre and project are columns of the line, every other
+/// dimension is a key of its `dimensions`.
+pub fn dimension_field(code: &str) -> (&'static str, &str) {
+    match code {
+        "cost_center" => ("JournalEntryAccount", "cost_center"),
+        "project" => ("JournalEntryAccount", "project"),
+        _ => ("JournalEntryAccount", "dimensions"),
+    }
+}
+
+/// K0-7: a report never groups or narrows by a field its caller cannot read (the groups, columns or the rows left
+/// would reveal its values). Run before any SQL for every dimension the caller chose to group or filter by.
+pub fn guard_choices(ctx: &Ctx, p: &Params<'_>) -> Result<()> {
+    for key in ["group_by", "dimension", "cost_center", "project"] {
+        let Some(code) = p.str(key).map(str::trim).filter(|c| !c.is_empty()) else { continue };
+        // `cost_center` and `project` are filters by that field; `group_by` and `dimension` name a dimension's code.
+        let (entity, field) = if matches!(key, "cost_center" | "project") { dimension_field(key) } else { dimension_field(code) };
+        readable_choice(ctx, entity, field)?;
+    }
+    Ok(())
+}
+
+/// K0-7: leaves out of a report's `columns` (and out of every row and total) each column whose fields (`fields`: the
+/// column's name and the fields of `entity` it shows, all of which must be readable) the caller cannot read.
+pub fn keep_readable_columns(ctx: &Ctx, entity: &str, out: &mut Value, shown: &[(&str, &[&str])]) {
+    let dropped: Vec<&str> = shown
+        .iter()
+        .filter(|(name, fields)| readable_columns(ctx, entity, fields.iter().map(|f| json!({"name": name, "field": f})).collect()).len() < fields.len())
+        .map(|(name, _)| *name)
+        .collect();
+    if dropped.is_empty() {
+        return;
+    }
+    if let Some(cols) = out.get_mut("columns").and_then(Value::as_array_mut) {
+        cols.retain(|c| !c["name"].as_str().is_some_and(|n| dropped.contains(&n)));
+    }
+    for key in ["rows", "totals"] {
+        let rows = match out.get_mut(key) {
+            Some(Value::Array(a)) => a.iter_mut().collect::<Vec<_>>(),
+            Some(o @ Value::Object(_)) => vec![o],
+            _ => continue,
+        };
+        for r in rows {
+            if let Value::Object(m) = r {
+                m.retain(|k, _| !dropped.contains(&k.as_str()));
+            }
+        }
+    }
+}
+
 /// ERP's reports. Each sums up every record of its entity, so it needs access to all of them
 /// (a company scope is fine: reports run per company and check it).
 pub struct ErpReports;
@@ -213,6 +265,7 @@ impl ReportSource for ErpReports {
     async fn run(&self, k: &Kernel, ctx: &Ctx, name: &str, raw: &HashMap<String, String>) -> Result<Value> {
         let def = DEFS.iter().find(|d| d.name == name).ok_or_else(|| Error::NotFound(format!("report {name}")))?;
         let p = Params { raw };
+        guard_choices(ctx, &p)?;
         let mut tx = read_tx(k, ctx).await?;
         let co = resolve_company(&mut tx, ctx, &p).await?;
         let book = p.uuid("finance_book")?;
@@ -1386,13 +1439,25 @@ async fn general_ledger(tx: &mut Tx, ctx: &Ctx, co: &ReportCompany, p: &Params<'
         subtotal(&mut rows, &was, gdr, gcr);
     }
     rows.push(json!({"account": "Closing", "debit": money(tdr), "credit": money(tcr), "balance": money(balance), "_bold": true}));
-    Ok(json!({
+    let mut out = json!({
         "columns": [col("posting_date", "Date", "date"), col("account", "Account", "data"), col("voucher_type", "Voucher Type", "data"),
             col("voucher_no", "Voucher No", "data"), col("party", "Party", "data"), col("debit", "Debit", "currency"), col("credit", "Credit", "currency"),
             col("balance", "Balance (Dr - Cr)", "currency"), col("remarks", "Remarks", "data")],
         "rows": rows,
         "meta": {"from_date": from, "to_date": to, "truncated": truncated},
-    }))
+    });
+    // The column a grouped ledger shows its group in, and the line fields the others show (K0-7).
+    let group_field = group_by.map(|c| dimension_field(c).1);
+    let group_fields = [group_field.unwrap_or_default()];
+    let mut shown: Vec<(&str, &[&str])> = vec![("party", &["customer", "supplier"][..]), ("remarks", &["remarks"][..])];
+    if group_field.is_some() {
+        if let Some(cols) = out["columns"].as_array_mut() {
+            cols.push(col("group", "Group", "data"));
+        }
+        shown.push(("group", &group_fields[..]));
+    }
+    keep_readable_columns(ctx, "JournalEntryAccount", &mut out, &shown);
+    Ok(out)
 }
 
 /// What each period of a statement came to, for the interface to head its columns with.

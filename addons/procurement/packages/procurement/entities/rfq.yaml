@@ -28,6 +28,7 @@
     - {name: scorecard_standing, type: data, label: Scorecard, read_only: true, no_copy: true}
 
 - name: RequestForQuotation
+  agent: {money: false, decides: false, sends: false}
   label: Request for Quotation
   label_plural: Requests for Quotation
   kind: document
@@ -53,8 +54,9 @@
   actions:
     - {name: send, label: Send to Suppliers, docstatus: [1], permission: submit,
        confirm: "Email each supplier a link to submit their quotation?",
-       params: [{name: suppliers, type: list, of: link, to: Supplier, label: Suppliers, description: "Only these of the suppliers invited; all of them when empty"}]}
+       params: [{name: suppliers, type: list, of: link, to: Supplier, label: Suppliers, description: "Only these of the suppliers invited; all of them when empty"}],
+           contract: {agent: {money: false, destructive: false, decides: false}, effect: external_effect, unknown_outcome: manual, returns: {type: object, properties: {emailed: {type: boolean}, expires_at: {type: string}, links: {type: array, items: {type: object}}}}, completion: "Each invited supplier that has not answered has a signed link to the request and, where a mailer is set up, an email queued with it that goes after the commit; their rows say Queued or Not Sent"}}
     - {name: make_supplier_quotation, label: Create Supplier Quotation, docstatus: [1], permission: read,
        params: [{name: supplier, label: Supplier, type: link, to: Supplier, required: true, description: "One of the suppliers this request invited"}],
-       contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: SupplierQuotation}, id: {type: string, format: uuid, x-ferrum-link: SupplierQuotation}, number: {type: [string, "null"]}}}, completion: "A draft Supplier Quotation for the invited supplier, with the request's lines, exists, for a caller allowed to create one, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: SupplierQuotation}, id: {type: string, format: uuid, x-ferrum-link: SupplierQuotation}, number: {type: [string, "null"]}}}, completion: "A draft Supplier Quotation for the invited supplier, with the request's lines, exists, for a caller allowed to create one, committed with this receipt"}}
   list: {columns: [number, transaction_date, response_deadline, status], sort: transaction_date desc}

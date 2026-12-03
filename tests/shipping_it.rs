@@ -377,4 +377,15 @@ async fn scenario() {
             t.sql(&format!("select count(*) from {table} t where $1::uuid is not null and (t::text like '%key-123%' or t::text like '%hook-456%' or t::text like '%key-999%')"), uuid::Uuid::nil()).await;
         assert_eq!(n, vec![(0,)], "a carrier secret rests in {table}");
     }
+    // a_reader_cannot_refresh_a_shipment_s_tracking (K0-6): `track` needs the right to change the record. A role that only
+    // reads shipments is refused and the carrier is not asked; a Stock User, who may change them, is answered.
+    let reader_role: ferrum_meta::types::PermissionDef = serde_json::from_value(json!({"entity": "CarrierShipment", "read": true})).unwrap();
+    t.k.set_role_permission(&t.ctx, "Shipment Readers", &reader_role).await.expect("role");
+    let reader = t.k.create_user(&t.ctx, "reader@fin.test", "Reader", Some("Correct-Horse-9"), &["Shipment Readers".into()], false).await.expect("user");
+    let reader = t.k.load_ctx(t.ctx.tenant, reader, None, "it".into()).await.unwrap();
+    let asked = track_calls.load(Ordering::SeqCst);
+    let e = t.k.run_action(&reader, "CarrierShipment", sid, "track", json!({})).await.unwrap_err();
+    assert!(format!("{e:?}").contains("Forbidden"), "a reader may not refresh tracking: {e:?}");
+    assert_eq!(track_calls.load(Ordering::SeqCst), asked, "the carrier was not asked for a reader");
+    t.k.run_action(&stock_user, "CarrierShipment", sid, "track", json!({})).await.expect("a Stock User is answered");
 }

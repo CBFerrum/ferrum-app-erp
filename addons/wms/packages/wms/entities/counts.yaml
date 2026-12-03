@@ -13,6 +13,7 @@
     - {name: variance, type: decimal, read_only: true, in_list: true, perm_group: count_review}
 
 - name: CycleCount
+  agent: {money: false, decides: true, sends: false}
   label: Cycle Count
   label_plural: Cycle Counts
   kind: master
@@ -46,6 +47,7 @@
   list: {columns: [reference, warehouse, zone, blind, status], sort: reference desc}
 
 - name: StorageContract
+  agent: {money: false, decides: true, sends: false}
   label: Storage Contract
   label_plural: Storage Contracts
   kind: master

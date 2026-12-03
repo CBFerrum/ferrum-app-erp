@@ -1,4 +1,5 @@
 - name: QualityHold
+  agent: {money: false, decides: true, sends: false}
   label: Quality Hold
   label_plural: Quality Holds
   kind: master
@@ -23,6 +24,7 @@
   list: {columns: [item, lot, reason, status], sort: reason asc}
 
 - name: Nonconformance
+  agent: {money: false, decides: true, sends: false}
   label: Nonconformance
   label_plural: Nonconformances
   kind: master
@@ -56,6 +58,7 @@
     - {name: done_on, type: date, in_list: true}
 
 - name: Capa
+  agent: {money: false, decides: true, sends: false}
   label: Corrective Action
   label_plural: Corrective Actions
   kind: master

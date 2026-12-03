@@ -1,4 +1,5 @@
 - name: PtSeries
+  agent: {money: false, decides: true, sends: false}
   # A document series communicated to the AT, with the validation code the AT gave it: the
   # documents of its type take its numbers and ATCUDs, and its hash chain.
   label: PT Series

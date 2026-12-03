@@ -37,6 +37,7 @@
     - {name: cost_center, type: link, to: CostCenter, link_filters: {company: {from: parent.company}}}
 
 - name: LandedCostVoucher
+  agent: {money: false, decides: true, sends: false}
   label: Landed Cost Voucher
   kind: document
   module: stock_ops

@@ -96,7 +96,7 @@ impl S {
 
 async fn scenario() {
     let url = url("FERRUM_ERP_STANDARD_COST_TEST_DATABASE_URL", "ferrum_erp_standard_cost_test");
-    let t = T::boot(url, |_, _| {}).await;
+    let t = T::boot_manufacturing(url).await;
     let cid: Uuid = t.company.parse().unwrap();
     let s = S { t, cid };
     let (stores, goods) = (s.warehouse("Stores").await, s.warehouse("Finished Goods").await);
@@ -226,6 +226,67 @@ async fn scenario() {
     s.receive(neg, stores, "3", "6").await.expect("into the shortfall");
     assert_eq!(s.stock(neg, stores).await, (n("1"), n("5")));
     s.check("negative stock").await;
+
+    // ── production_at_standard_books_the_production_variance: materials 2 x 30.00 and overhead 15.00 into one output of standard 70.00 ──
+    let group = s.t.find_one("ItemGroup", json!({"group_name": "Products"})).await;
+    let nos = s.t.find_one("Uom", json!({"uom_name": "Nos"})).await;
+    let raw = s.item("STD-RAW", "Moving Average").await;
+    let made = uid(
+        &s.t.insert(
+            "Item",
+            json!({"item_code": "STD-MADE", "item_name": "STD-MADE", "item_group": group["id"], "stock_uom": nos["id"], "valuation_method": "Standard Cost", "is_manufactured": true}),
+        )
+        .await,
+    );
+    s.set(&[(made, "70")]).await;
+    s.receive(raw, stores, "2", "30").await.expect("the materials");
+    let bom =
+        s.t.post(
+            "Bom",
+            json!({"company": cid.to_string(), "item": made.to_string(), "quantity": "1", "operating_cost": "15",
+                   "items": [{"item": raw.to_string(), "qty": "2", "source_warehouse": stores.to_string()}]}),
+        )
+        .await;
+    let wo = s
+        .t
+        .post(
+            "WorkOrder",
+            json!({"company": cid.to_string(), "item": made.to_string(), "bom": bom["id"], "qty": "1", "source_warehouse": stores.to_string(), "target_warehouse": goods.to_string()}),
+        )
+        .await;
+    let pv = s.gl("Production Variance").await;
+    s.t.action("WorkOrder", uid(&wo), "manufacture", json!({})).await.expect("produced");
+    assert_eq!(s.stock(made, goods).await, (n("1"), n("70")), "the output is worth its standard, whatever it cost");
+    assert_eq!(s.stock(raw, stores).await, (n("0"), n("0")), "the materials are used up");
+    assert_eq!(s.gl("Production Variance").await - pv, n("5"), "75.00 of materials and overhead into 70.00: 5.00 variance, a debit");
+    s.check("production at standard").await;
+
+    // ── a_sales_return_after_a_change_of_standard_comes_back_at_the_new_one: sold at 10.00, standard 12.00, one back ──
+    let ret = s.item("STD-RET", "Standard Cost").await;
+    s.set(&[(ret, "10")]).await;
+    s.receive(ret, stores, "3", "10").await.expect("three at standard");
+    let globex = uid(&s.t.insert("Customer", json!({"customer_name": "Globex"})).await);
+    let dn = uid(
+        &s.t.post(
+            "DeliveryNote",
+            json!({"company": cid.to_string(), "customer": globex.to_string(), "items": [{"item": ret.to_string(), "qty": "2", "warehouse": stores.to_string()}]}),
+        )
+        .await,
+    );
+    assert_eq!(s.stock(ret, stores).await, (n("1"), n("10")), "two sold at the standard of 10.00");
+    s.check("sold at 10").await;
+    s.set(&[(ret, "12")]).await;
+    assert_eq!(s.stock(ret, stores).await, (n("1"), n("12")), "what is on hand is worth the new standard");
+    let back = s.t.action("DeliveryNote", dn, "make_sales_return", json!({})).await.expect("a return").as_object().cloned().unwrap();
+    let back = uid(&back);
+    let line = s.t.get("DeliveryNote", back).await["items"][0]["id"].clone();
+    s.t.k.update(&s.t.ctx, "DeliveryNote", back, obj(json!({"items": [{"id": line, "qty": "1"}]})), None).await.expect("one of the two");
+    let (stock0, cogs0) = (s.gl("Stock In Hand").await, s.gl("Cost of Goods Sold").await);
+    s.t.submit("DeliveryNote", back).await;
+    assert_eq!(s.stock(ret, stores).await, (n("2"), n("24")), "one unit back at the new standard");
+    assert_eq!(s.gl("Stock In Hand").await - stock0, n("12"), "stock up by 12.00, not the 10.00 it left at");
+    assert_eq!(s.gl("Cost of Goods Sold").await - cogs0, n("-12"), "and cost of sales down by the same");
+    s.check("returned at 12").await;
 
     // ── Moving average is untouched: no standard row, no difference ──
     let avg = s.item("AVG-1", "Moving Average").await;

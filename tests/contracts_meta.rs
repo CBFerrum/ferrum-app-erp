@@ -36,74 +36,9 @@ fn load(name: &str) -> Package {
 /// has to change first; the list only shrinks.
 const LEFT: &[(&str, &str, &str)] = &[
     (
-        "selling",
-        "SalesOrder.update_items",
-        "Also takes a list of line changes (items), which cannot be declared yet: the platform has no array type for action parameters (src/change.rs:89)",
-    ),
-    (
-        "buying",
-        "PurchaseOrder.update_items",
-        "Also takes a list of line changes (items), which cannot be declared yet: the platform has no array type for action parameters (src/change.rs:89)",
-    ),
-    (
-        "inventory",
-        "CarrierShipment.track",
-        "Declared permission read but it writes the shipment's tracking under the system's rights and calls the carrier (src/shipping.rs:685-704)",
-    ),
-    (
-        "finance",
-        "BankTransaction.reconcile",
-        "Takes a list of vouchers (vouchers), which cannot be declared yet: the platform has no array type for action parameters (addons/finance/src/bank.rs:418)",
-    ),
-    (
         "finance",
         "Subscription.change_plans",
         "Takes a list of plans (plans), which cannot be declared yet: the platform has no array type for action parameters (addons/finance/src/subscription.rs:549)",
-    ),
-    (
-        "procurement",
-        "MaterialRequest.make_purchase_order",
-        "Also takes a list of line ids (items): the platform has no array type for action parameters (addons/procurement/src/material_request.rs:408)",
-    ),
-    (
-        "procurement",
-        "MaterialRequest.make_rfq",
-        "Also takes lists (items, suppliers): the platform has no array type for action parameters (addons/procurement/src/material_request.rs:500-505)",
-    ),
-    (
-        "procurement",
-        "MaterialRequest.make_work_order",
-        "Also takes a list of line ids (items): the platform has no array type for action parameters (addons/procurement/src/material_request.rs:459)",
-    ),
-    (
-        "procurement",
-        "MaterialRequest.make_stock_entry",
-        "Also takes a list of line ids (items): the platform has no array type for action parameters (addons/procurement/src/material_request.rs:539)",
-    ),
-    (
-        "procurement",
-        "RequestForQuotation.send",
-        "Also takes a list of suppliers: the platform has no array type for action parameters (addons/procurement/src/rfq.rs:221)",
-    ),
-    (
-        "stock_ops",
-        "Item.make_variants",
-        "Takes the attributes to combine as a free object (attributes), which cannot be declared yet (addons/stock-ops/src/variants.rs:324)",
-    ),
-    (
-        "india",
-        "SalesInvoice.record_e_invoice",
-        "The IRP's answer is read from free-form keys (Irn, AckNo, SignedQRCode ... at the top, under data or result, or as JSON text in response), which cannot be declared (addons/india/src/einvoice.rs:652-665, 791)",
-    ),
-    (
-        "india",
-        "SalesInvoice.record_e_invoice_cancellation",
-        "The IRP's answer is read from free-form keys (Irn, CancelDate ...) that cannot be declared (addons/india/src/einvoice.rs:652-665, 887)",
-    ),
-    (
-        "india",
-        "SalesInvoice.record_e_way_bill",
-        "The portal's answer is read from free-form keys (EwbNo, ewayBillNo, EwbDt, validUpto ... or response) of which only some are declared (addons/india/src/einvoice.rs:652-665, 953-975)",
     ),
     // LEFT-ROWS
 ];

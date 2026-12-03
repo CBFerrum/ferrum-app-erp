@@ -1,4 +1,5 @@
 - name: PeriodClosingVoucher
+  agent: {money: false, decides: true, sends: false}
   label: Period Closing Voucher
   module: finance
   kind: document

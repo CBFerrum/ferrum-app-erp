@@ -10,6 +10,7 @@
     - {name: formula, type: code, label: Acceptance Formula, description: "Optional CEL condition over doc.readings, doc.mean, doc.min, doc.max, doc.count and doc.value, e.g. doc.mean >= 9.8 && doc.max <= 10.5"}
 
 - name: QualityInspectionTemplate
+  agent: {money: false, decides: false, sends: false}
   label: Quality Inspection Template
   kind: master
   module: stock_ops
@@ -34,6 +35,7 @@
     - {name: status, type: select, options: [Accepted, Rejected], read_only: true, in_list: true}
 
 - name: QualityInspection
+  agent: {money: false, decides: true, sends: false}
   label: Quality Inspection
   kind: document
   module: stock_ops

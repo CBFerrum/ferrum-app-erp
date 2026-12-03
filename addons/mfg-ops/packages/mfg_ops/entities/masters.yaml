@@ -1,4 +1,5 @@
 - name: WorkstationType
+  agent: {money: false, decides: false, sends: false}
   label: Workstation Type
   kind: master
   module: shop_floor
@@ -33,6 +34,7 @@
     - {name: description, type: data, in_list: true}
 
 - name: Workstation
+  agent: {money: false, decides: false, sends: false}
   label: Workstation
   kind: master
   module: shop_floor
@@ -61,6 +63,7 @@
   list: {columns: [workstation_name, workstation_type, hour_rate, production_capacity], sort: workstation_name asc}
 
 - name: Operation
+  agent: {money: false, decides: false, sends: false}
   label: Operation
   kind: master
   module: shop_floor
@@ -87,6 +90,7 @@
     - {name: takes_time, check: "doc.time_in_mins + doc.setup_time > 0.0", message: "An operation needs a time or a setup time"}
 
 - name: Routing
+  agent: {money: false, decides: false, sends: false}
   label: Routing
   kind: master
   module: shop_floor

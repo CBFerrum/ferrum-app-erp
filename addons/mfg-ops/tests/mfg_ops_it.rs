@@ -539,6 +539,28 @@ async fn scenario() {
     assert_eq!((dec(&p["efficiency"]), dec(&p["operating_cost"])), (n("80"), n("180")), "96 standard minutes in 120");
     let by_operator = t.report(&a, "job_card_summary", &[("company", s(cid)), ("group_by", "Operator".into())]).await;
     assert!(by_operator["rows"].as_array().unwrap().iter().any(|r| r["group"] == json!("Ravi") && dec(&r["actual_mins"]) == n("240")));
+    // a_report_s_default_falls_back_to_a_readable_grouping (K0-7): a reader who cannot read the job card's workstation is
+    // refused a grouping by it, gets the default by operation, and, with no field of the three readable, one ungrouped row.
+    for (role, hidden) in [("Job Readers", json!(["workstation"])), ("Job Readers Blind", json!(["workstation", "operation", "employee"]))] {
+        for rule in [json!({"entity": "JobCard", "read": true, "hide": hidden}), json!({"entity": "Company", "read": true})] {
+            let rule: ferrum_meta::types::PermissionDef = serde_json::from_value(rule).unwrap();
+            t.k.set_role_permission(&t.admin, role, &rule).await.expect("role");
+        }
+    }
+    let reader = t.user("jobs@plant.test", "Job Readers").await;
+    let blind = t.user("jobs-blind@plant.test", "Job Readers Blind").await;
+    let params = |extra: &[(&str, &str)]| {
+        let mut p: HashMap<String, String> = extra.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        p.insert("company".into(), s(cid));
+        p
+    };
+    let refused = ferrum_domain::reports::run(&t.k, &reader, "job_card_summary", &params(&[("group_by", "Workstation")])).await;
+    assert!(matches!(&refused, Err(Error::Forbidden(_))), "a grouping by a field the reader cannot read: {refused:?}");
+    let fallen = t.report(&reader, "job_card_summary", &[("company", s(cid))]).await;
+    assert_eq!(fallen["meta"]["group_by"], json!("Operation"), "the default gave way to the next readable grouping: {fallen}");
+    assert!(fallen["rows"].as_array().unwrap().iter().all(|r| r["group"] != json!("Weld Bay") && r["group"] != json!("Paint Booth")), "{fallen}");
+    let flat = t.report(&blind, "job_card_summary", &[("company", s(cid))]).await;
+    assert_eq!((flat["meta"]["group_by"].clone(), flat["rows"].as_array().unwrap().len()), (json!("All"), 1), "none readable: one ungrouped row: {flat}");
     let progress = t.report(&a, "work_order_operations", &[("company", s(cid)), ("work_order", s(wo_b))]).await;
     assert_eq!(progress["rows"].as_array().unwrap().len(), 2);
     assert_eq!(dec(&progress["rows"][0]["progress"]), n("40"));
@@ -591,7 +613,18 @@ async fn scenario() {
     let pp2 = uid(&t.insert(&a, "ProductionPlan", plan_input.clone()).await);
     t.action(&a, "ProductionPlan", pp2, "get_sales_orders", json!({})).await;
     assert_eq!(t.action(&a, "ProductionPlan", pp2, "get_items", json!({})).await["items"], json!(0), "the order is already planned");
-    let made_wos = t.action(&a, "ProductionPlan", pp, "make_work_orders", json!({})).await;
+    // a_reader_cannot_make_orders_from_a_plan (K0-6): each "make" press changes records, so each needs the right to write.
+    for entity in ["ProductionPlan", "SubcontractingOrder"] {
+        let rule: ferrum_meta::types::PermissionDef = serde_json::from_value(json!({"entity": entity, "read": true})).unwrap();
+        t.k.set_role_permission(&t.admin, "Plan Readers", &rule).await.expect("role");
+    }
+    let reader = t.user("reader@plant.test", "Plan Readers").await;
+    for action in ["make_work_orders", "make_material_requests"] {
+        let e = t.k.run_action(&reader, "ProductionPlan", pp, action, json!({})).await.unwrap_err();
+        assert!(says(&e, "Forbidden") || matches!(e, Error::Forbidden(_)), "a reader may not press {action}: {e:?}");
+    }
+    assert!(t.find("WorkOrder", json!({"mfo_production_plan": s(pp)})).await.is_empty(), "the reader's presses made nothing");
+    let made_wos = t.action(&mfg_user, "ProductionPlan", pp, "make_work_orders", json!({})).await;
     assert_eq!(made_wos["created"].as_array().unwrap().len(), 2, "the chairs and the frames");
     let plan = t.get("ProductionPlan", pp).await;
     assert_eq!(
@@ -615,7 +648,7 @@ async fn scenario() {
     let no_supplier = t.k.run_action(&a, "ProductionPlan", pp, "make_material_requests", json!({})).await;
     assert!(matches!(&no_supplier, Err(e) if says(e, "RAW-STEEL")), "{no_supplier:?}");
     t.update(&a, "Item", steel, json!({"suppliers": [{"supplier": s(steel_corp)}]})).await;
-    let bought = t.action(&a, "ProductionPlan", pp, "make_material_requests", json!({})).await;
+    let bought = t.action(&mfg_user, "ProductionPlan", pp, "make_material_requests", json!({})).await;
     let plan_po = t.get("PurchaseOrder", vid(&bought["created"][0])).await;
     assert_eq!(
         (plan_po["supplier"].clone(), dec(&plan_po["items"][0]["qty"]), plan_po["items"][0]["warehouse"].clone()),
@@ -729,6 +762,12 @@ async fn scenario() {
         (service_po["supplier"].clone(), service_po["items"][0]["item"].clone(), dec(&service_po["grand_total"])),
         (json!(s(bolt)), json!(s(plating)), n("150"))
     );
+    // The third press (a_reader_cannot_make_orders_from_a_plan): a reader is refused by right, a Manufacturing User gets past
+    // the right and meets the order's own rule (a live service order stands).
+    let e = t.k.run_action(&reader, "SubcontractingOrder", sco, "make_purchase_order", json!({})).await.unwrap_err();
+    assert!(says(&e, "Forbidden") || matches!(e, Error::Forbidden(_)), "a reader may not make the service order: {e:?}");
+    let e = t.k.run_action(&mfg_user, "SubcontractingOrder", sco, "make_purchase_order", json!({})).await.unwrap_err();
+    assert!(!(says(&e, "Forbidden") || matches!(e, Error::Forbidden(_))), "a Manufacturing User is allowed to press it: {e:?}");
     t.action(&a, "SubcontractingOrder", sco, "make_material_transfer", json!({})).await;
     assert_eq!((t.stock(rm1, bolt_store).await, t.stock(rm2, bolt_store).await), ((n("20"), n("120")), (n("10"), n("20"))));
     assert_eq!(t.get("SubcontractingOrder", sco).await["status"], json!("Material Transferred"));

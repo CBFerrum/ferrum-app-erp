@@ -9,7 +9,7 @@ use crate::subscription::{self, Sub};
 use crate::terms::{Installment, open_installments, schedules};
 use async_trait::async_trait;
 use chrono::{Datelike, Duration, NaiveDate};
-use ferrum_domain::reports::{Params, ReportCompany, ReportSource, col, param_def, period, read_tx, resolve_company, today};
+use ferrum_domain::reports::{Params, ReportCompany, ReportSource, col, param_def, period, read_tx, readable_choice, readable_columns, resolve_company, today};
 use ferrum_domain::util::{exchange_rate, money, round};
 use ferrum_kernel::{Action, Ctx, Error, Kernel, Result, Tx, row_scope};
 use rust_decimal::Decimal;
@@ -130,6 +130,15 @@ struct BudgetLine {
 /// Budget, actual and committed per budget line, phased by month (month budgets are differences
 /// of the accumulated budget, so they add up to the annual amount exactly).
 async fn budget_variance(ctx: &Ctx, tx: &mut Tx, co: &ReportCompany, p: &Params<'_>) -> Result<Value> {
+    // K0-7: narrowing by a cost centre or a project needs the right to read that field of the budget; a budget's name
+    // for what it is against is left out where the caller cannot read the field it comes from.
+    for field in ["cost_center", "project"] {
+        if p.str(field).is_some() {
+            readable_choice(ctx, "Budget", field)?;
+        }
+    }
+    let shows = |field: &str| readable_columns(ctx, "Budget", vec![json!({"name": field})]).len() == 1;
+    let (cost_centers, projects) = (shows("cost_center"), shows("project"));
     let fy = match p.uuid("fiscal_year")? {
         Some(f) => fiscal_year(tx, ctx.tenant, f).await?.filter(|(c, _)| *c == co.id).map(|(_, f)| f),
         None => fiscal_year_of(tx, ctx.tenant, co.id, today()).await?,
@@ -191,7 +200,8 @@ async fn budget_variance(ctx: &Ctx, tx: &mut Tx, co: &ReportCompany, p: &Params<
         }
         let variance = l.budget_amount - sum_actual - sum_committed;
         rows.push(
-            json!({"period": format!("{} · {} {} ({})", l.account_name, l.budget_against, l.against_name.unwrap_or_default(), l.number.unwrap_or_default()),
+            json!({"period": format!("{} · {} {} ({})", l.account_name, l.budget_against,
+                if (l.budget_against == "Cost Center" && !cost_centers) || (l.budget_against == "Project" && !projects) { String::new() } else { l.against_name.unwrap_or_default() }, l.number.unwrap_or_default()),
             "budget": money(l.budget_amount), "actual": money(sum_actual), "committed": money(sum_committed), "variance": money(variance),
             "variance_pct": money(pct(variance, l.budget_amount)), "_bold": true}),
         );

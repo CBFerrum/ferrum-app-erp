@@ -6,7 +6,7 @@
 
 use async_trait::async_trait;
 use chrono::{Datelike, NaiveDate};
-use ferrum_domain::reports::{Params, ReportCompany, ReportSource, col, param_def, period, read_tx, resolve_company, today};
+use ferrum_domain::reports::{Params, ReportCompany, ReportSource, col, param_def, period, read_tx, readable_choice, readable_default, resolve_company, today};
 use ferrum_domain::util::money;
 use ferrum_kernel::{Access, Action, Ctx, Error, Kernel, Result, Tx};
 use rust_decimal::Decimal;
@@ -472,7 +472,32 @@ async fn analytics(tx: &mut Tx, ctx: &Ctx, co: &ReportCompany, p: &Params<'_>) -
     };
     // The report is listed under purchase orders; receipts and invoices need their own access.
     ctx.require(&based_on.replace(' ', ""), Action::Read)?;
-    let (key, label) = match p.str("group_by").unwrap_or("Supplier") {
+    // K0-7: the grouping and the narrowing a caller chose are fields they must be able to read.
+    let doc_entity = based_on.replace(' ', "");
+    let line_entity = format!("{doc_entity}Item");
+    // The default grouping (by supplier) gives way to the next the caller may read, and with none, one ungrouped row.
+    let group = match p.str("group_by") {
+        Some(chosen) => {
+            match chosen {
+                "Supplier" => readable_choice(ctx, &doc_entity, "supplier")?,
+                "Item" => readable_choice(ctx, &line_entity, "item")?,
+                _ => readable_choice(ctx, "Item", "item_group")?,
+            }
+            chosen
+        }
+        None if readable_default(ctx, &doc_entity, &["supplier"]).is_some() => "Supplier",
+        None if readable_default(ctx, &line_entity, &["item"]).is_some() => "Item",
+        None if readable_default(ctx, "Item", &["item_group"]).is_some() => "Item Group",
+        None => "All",
+    };
+    if p.str("supplier").is_some() {
+        readable_choice(ctx, &doc_entity, "supplier")?;
+    }
+    if p.str("item").is_some() {
+        readable_choice(ctx, &line_entity, "item")?;
+    }
+    let (key, label) = match group {
+        "All" => ("'All'::text", "'All'::text"),
         "Supplier" => ("d.supplier::text", "coalesce(s.supplier_name, '')"),
         "Item" => ("l.item::text", "coalesce(i.item_code, '') || ' - ' || coalesce(i.item_name, '')"),
         "Item Group" => ("coalesce(i.item_group::text, '')", "coalesce(g.group_name, 'No group')"),
@@ -529,7 +554,7 @@ async fn analytics(tx: &mut Tx, ctx: &Ctx, co: &ReportCompany, p: &Params<'_>) -
     }
     totals.insert("total".into(), money(grand.round_dp(precision)));
     let kind = if quantity { "decimal" } else { "currency" };
-    let mut columns = vec![col("name", p.str("group_by").unwrap_or("Supplier"), "data")];
+    let mut columns = vec![col("name", group, "data")];
     columns.extend(columns_months.iter().map(|m| col(m, m, kind)));
     columns.push(col("total", "Total", kind));
     Ok(json!({
