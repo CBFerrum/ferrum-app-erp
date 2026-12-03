@@ -103,7 +103,7 @@
     - {name: buy_label, label: Buy Label, permission: write, condition: "doc.status == 'Rated' && doc.service != null",
        confirm: "Buy the label? The carrier charges for it.",
        contract: {effect: external_effect, unknown_outcome: reconcile, returns: {type: object, properties: {tracking_number: {type: string}, tracking_url: {type: [string, "null"]}, file: {type: [string, "null"], format: uuid}, cost: {type: string}, already: {type: boolean}}}, completion: "The label is bought from the carrier under the shipment's key, stored and attached to the shipment with its tracking number, and its cost booked as freight where the connection says; a second press finds the label already bought", compensate_with: cancel_label}}
-    - {name: track, label: Track, permission: read, condition: "doc.tracking_number != null && doc.status != 'Cancelled'"}
+    - {name: track, label: Track, permission: write, condition: "doc.tracking_number != null && doc.status != 'Cancelled'"}
     - {name: cancel_label, label: Cancel Label, permission: write, condition: "doc.tracking_number != null && doc.status != 'Cancelled' && doc.status != 'Delivered'",
        confirm: "Cancel the label with the carrier, and take back its cost?",
        contract: {effect: external_effect, unknown_outcome: reconcile, returns: {type: object, properties: {status: {type: string}, already: {type: boolean}}}, completion: "The label is cancelled with the carrier, the freight booked for it is reversed, and the shipment is Cancelled; a label already cancelled is left as it is"}}
