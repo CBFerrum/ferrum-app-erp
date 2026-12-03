@@ -177,7 +177,10 @@ async fn scenario() {
     upkeep.await.unwrap().expect("upkeep");
     let r = t.get("RevenueContract", racer).await;
     assert_eq!(dec(&r["recognised_amount"]), ferrum_app_erp::deferred::earned(n("365"), start, end, month_end, 2), "{r:?}");
-    assert_eq!(t.sql::<(Decimal,)>(entries, racer).await[0].0, n("1"), "one recognition entry");
+    // Recognition and the contract asset it makes (nothing is billed) are two entries; a second recognition is a third.
+    let recognised =
+        "select count(*)::numeric from journal_entry where source_entity = 'RevenueContract' and source_id = $1 and memo like 'Revenue recognised%'";
+    assert_eq!(t.sql::<(Decimal,)>(recognised, racer).await[0].0, n("1"), "one recognition entry");
     check(&t, &liability, &asset, "upkeep and a company run").await;
 
     // ── erp-16: progress_is_recognised_and_lowering_it_takes_revenue_back ──
