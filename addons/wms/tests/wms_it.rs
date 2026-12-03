@@ -371,7 +371,8 @@ async fn scenario() {
         t.api_as(&operator, "POST", &path, json!({"scan_id": Uuid::now_v7(), "code": lot, "qty": 10})).await.expect("milk");
     }
     t.api_as(&operator, "POST", &format!("/inbound/{asn}/unknown"), json!({"description": "A pallet with no label", "qty": 1})).await.expect("noted");
-    assert!(matches!(t.api_as(&operator, "POST", &format!("/inbound/{asn}/close"), Value::Null).await, Err(Error::Forbidden(_))));
+    let refused = t.api_as(&operator, "POST", &format!("/inbound/{asn}/close"), Value::Null).await;
+    assert!(matches!(refused, Err(Error::Forbidden(_))), "an operator does not close a receipt: {refused:?}");
     let closed = t.api_as(&manager, "POST", &format!("/inbound/{asn}/close"), Value::Null).await.expect("closed");
     assert_eq!(closed["status"], json!("Discrepancy"), "the unknown pallet is still somebody's to sort out");
     assert_eq!(t.on_books(bolt).await, n("100"), "ERP received it, damaged included: it is here");
@@ -481,6 +482,20 @@ async fn scenario() {
         .api_as(&operator, "POST", "/positions/move", json!({"warehouse": wh, "item": nut, "from_bin": "DOCK", "to_bin": "A-02", "qty": 3, "reason": " "}))
         .await;
     assert!(no_reason.is_err(), "a move with no task says why");
+    // The screen's route is the gate's operation: an agent runs the same one, with the same rights (erp-routes).
+    let by_hand = |who: &Ctx, from: &str, to: &str| {
+        let inv = ferrum_kernel::capability::Invocation::new(
+            "wms.storage_bin.move_stock",
+            json!({"params": {"warehouse": wh, "item": nut, "from_bin": from, "to_bin": to, "qty": "1", "reason": "an agent tidying"}}),
+        )
+        .key(Uuid::now_v7().to_string());
+        let (k, who) = (k.clone(), who.clone());
+        async move { k.invoke(&who, inv).await }
+    };
+    assert!(by_hand(&viewer, "DOCK", "A-02").await.is_err(), "a viewer moves nothing, by the screen or by the operation");
+    let moved = by_hand(&operator, "DOCK", "A-02").await.expect("an operator's agent moves stock by the operation");
+    assert_eq!(moved.result, json!({"moved": true}));
+    by_hand(&operator, "A-02", "DOCK").await.expect("and back, leaving the rest of the walk as it was");
 
     // ───── picking, and a short pick ─────
     let picks: Vec<Value> = t.tasks().await.into_iter().filter(|x| x["kind"] == json!("Pick")).collect();

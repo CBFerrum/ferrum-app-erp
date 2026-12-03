@@ -871,10 +871,33 @@ async fn scenario() {
     assert_eq!(values, ["Red", "2"]);
     let again = t.action(&stock_manager, "Item", shirt, "make_variants", json!({})).await;
     assert_eq!((again["created"].as_array().unwrap().len(), again["existing"].as_array().unwrap().len()), (0, 6), "idempotent");
-    let chosen = t.action(&stock_manager, "Item", shirt, "make_variants", json!({"attributes": {"Colour": ["Red"], "Size": [2]}})).await;
+    let chosen = t
+        .action(
+            &stock_manager,
+            "Item",
+            shirt,
+            "make_variants",
+            json!({"attributes": [{"attribute": "Colour", "value": "Red"}, {"attribute": "Size", "value": "2"}]}),
+        )
+        .await;
     assert_eq!((chosen["created"].as_array().unwrap().len(), chosen["existing"][0]["item_code"].clone()), (0, json!("TSHIRT-R-2")));
-    let off_grid = t.k.run_action(&stock_manager, "Item", shirt, "make_variants", json!({"attributes": {"Size": ["2.5"]}})).await;
+    let off_grid = t.k.run_action(&stock_manager, "Item", shirt, "make_variants", json!({"attributes": [{"attribute": "Size", "value": "2.5"}]})).await;
     assert!(off_grid.is_err(), "2.5 is not a size");
+    let old_map = t.k.run_action(&stock_manager, "Item", shirt, "make_variants", json!({"attributes": {"Size": ["2"]}})).await;
+    assert!(old_map.is_err(), "the older map is refused at the gate");
+    // Rows for two of three values make exactly those variants.
+    let cap =
+        item("CAP", json!({"item_name": "Cap", "standard_rate": "8", "stk_has_variants": true, "stk_attributes": [{"attribute": uid(&size).to_string()}]}))
+            .await;
+    let two = t
+        .action(&stock_manager, "Item", cap, "make_variants", json!({"attributes": [{"attribute": "Size", "value": "1"}, {"attribute": "Size", "value": "3"}]}))
+        .await;
+    let mut caps: Vec<String> = two["created"].as_array().unwrap().iter().map(|v| v["item_code"].as_str().unwrap().to_string()).collect();
+    caps.sort();
+    assert_eq!(caps, ["CAP-1", "CAP-3"], "{two}");
+    let filters = ferrum_kernel::query::parse_filters(&json!({"item_code": "CAP-2"})).unwrap();
+    let none = t.k.list(&t.admin, "Item", &ListQuery { filters, ..Default::default() }).await.unwrap();
+    assert!(none.rows.is_empty(), "no variant for the value not chosen");
     // The template's changes reach the variants that still follow it; a variant's own price stays.
     let blue1 = uid(&t.find_one("Item", json!({"item_code": "TSHIRT-B-1"})).await);
     t.k.update(&stock_manager, "Item", blue1, obj(json!({"standard_rate": "25"})), None).await.expect("a variant's own price");

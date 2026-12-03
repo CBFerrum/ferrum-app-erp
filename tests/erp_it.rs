@@ -837,6 +837,9 @@ async fn scenario() {
         jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256), &json!({"data": data, "iss": "NIC"}), &key).unwrap()
     };
     let answer = |irn: &str, doc_no: &str| json!({"response": json!({"data": {"Irn": irn, "AckNo": 112_010_036_563_310_u64, "AckDt": ack_at, "SignedQRCode": qr_for(irn, doc_no)}}).to_string()});
+    // The IRP's answer is one text of at most 64 KB: a longer one is refused before it is read.
+    let long = t.k.run_action(&t.ctx, "SalesInvoice", ein, "record_e_invoice", json!({"response": "x".repeat(64 * 1024 + 1)})).await;
+    assert!(matches!(long, Err(Error::Validation(ref f)) if f[0].field == "response" && f[0].message.contains("64 KB")), "{long:?}");
     let unvouched = t.k.run_action(&t.ctx, "SalesInvoice", ein, "record_e_invoice", answer(&irn, &number)).await;
     assert!(matches!(unvouched, Err(Error::Validation(ref f)) if f[0].message.contains("NIC key this release does not know")), "{unvouched:?}");
     t.k.update(&t.ctx, "Company", cid, obj(json!({"in_irp_qr_key": irp_key.1})), None).await.expect("the IRP's QR key");

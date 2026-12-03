@@ -53,15 +53,17 @@
   actions:
     - {name: make_purchase_order, label: Create Purchase Order, docstatus: [1], permission: read,
        condition: "doc.material_request_type == 'Purchase' && doc.status != 'Stopped' && doc.per_ordered < 100.0",
-       params: [{name: supplier, label: Supplier, type: link, to: Supplier, description: "For the lines whose item has no approved supplier"}]}
+       params: [{name: supplier, label: Supplier, type: link, to: Supplier, description: "For the lines whose item has no approved supplier"},
+                {name: items, type: list, of: link, label: Lines, ask: false, description: "Only these lines (their ids), given by the record's own selection or a caller; every open line when empty"}]}
     - {name: make_rfq, label: Create Request for Quotation, docstatus: [1], permission: read,
-       condition: "doc.material_request_type == 'Purchase' && doc.status != 'Stopped' && doc.per_ordered < 100.0"}
+       condition: "doc.material_request_type == 'Purchase' && doc.status != 'Stopped' && doc.per_ordered < 100.0",
+       params: [{name: items, type: list, of: link, label: Lines, description: "Only these lines (their ids); every open line when empty"}, {name: suppliers, type: list, of: link, to: Supplier, label: Suppliers, description: "The suppliers to invite; the items' approved suppliers when empty"}]}
     - {name: make_work_order, label: Create Work Orders, docstatus: [1], permission: read,
        condition: "doc.material_request_type == 'Manufacture' && doc.status != 'Stopped' && doc.per_ordered < 100.0",
-       params: [{name: source_warehouse, label: Source Warehouse, type: link, to: Warehouse, description: "Where the materials come from"}]}
+       params: [{name: source_warehouse, label: Source Warehouse, type: link, to: Warehouse, description: "Where the materials come from"}, {name: items, type: list, of: link, label: Lines, description: "Only these lines (their ids); every open line when empty"}]}
     - {name: make_stock_entry, label: Create Stock Entry, docstatus: [1], permission: read,
        condition: "doc.material_request_type in ['Material Transfer', 'Material Issue', 'Customer Provided'] && doc.status != 'Stopped' && doc.per_ordered < 100.0",
-       params: [{name: from_warehouse, label: From Warehouse, type: link, to: Warehouse, description: "Where the stock comes from, when the request names none"}]}
+       params: [{name: from_warehouse, label: From Warehouse, type: link, to: Warehouse, description: "Where the stock comes from, when the request names none"}, {name: items, type: list, of: link, label: Lines, description: "Only these lines (their ids); every open line when empty"}]}
     - {name: stop, label: Stop, docstatus: [1], permission: submit, condition: "doc.status != 'Stopped' && doc.per_ordered < 100.0",
        confirm: "Stop this request? Nothing more can be ordered against it until it is resumed.",
        contract: {effect: transactional_action, returns: {type: object, properties: {status: {type: string}}}, completion: "The request is Stopped: nothing more can be ordered or moved against it until it is resumed, committed with this receipt", compensate_with: resume}}

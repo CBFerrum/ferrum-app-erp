@@ -60,7 +60,9 @@
     - {name: generate_invoices, label: Generate Due Invoices, permission: write,
        params: [{name: as_of, type: date, label: As Of, description: "Invoice what is due up to this day, not later than today; today when empty"}],
        contract: {effect: transactional_action, returns: {type: object, properties: {invoices: {type: array, items: {type: string, format: uuid, x-ferrum-link: SalesInvoice}}, status: {type: [string, "null"]}, next_invoice_date: {type: [string, "null"]}}}, completion: "Every invoice the subscription has come due for up to the day given is made, each once, and the subscription's status and next invoice date follow, committed with this receipt"}}
-    - {name: change_plans, label: Change Plans, permission: write, condition: "doc.status != 'Cancelled' && doc.status != 'Completed'"}
+    - {name: change_plans, label: Change Plans, permission: write, condition: "doc.status != 'Cancelled' && doc.status != 'Completed'",
+       params: [{name: plans, type: list, label: Plans, required: true, description: "The subscription's plans from now on",
+                 fields: [{name: plan, type: link, to: SubscriptionPlan, required: true, label: Plan}, {name: qty, type: decimal, required: true, label: Quantity}]}]}
     - {name: cancel_subscription, label: Cancel Subscription, permission: write, condition: "doc.status != 'Cancelled' && doc.status != 'Completed'",
        confirm: "Cancel this subscription?",
        params: [{name: at_period_end, type: check, label: At the End of the Period, description: "End it on the last day of the period it is in instead of now"}, {name: date, type: date, label: Cancel On, description: "Today when empty; not in the future unless it is the end of the period"}],

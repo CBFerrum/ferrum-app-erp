@@ -54,6 +54,7 @@
         - {name: format, label: Statement Format, type: link, to: StatementFormat, description: "How to read it; when empty, the format whose sniff fits the text, then the account's own"}
         - {name: inline, label: Columns, type: text, description: "A Delimited reading as JSON, for a CSV whose columns are chosen on the screen"}
       contract:
+        agent: {money: false, destructive: false, decides: false}
         effect: transactional_action
         returns: {type: object, properties: {format: {type: [object, "null"], properties: {id: {type: string, format: uuid}, name: {type: string}}},
                   imported: {type: integer}, duplicates: {type: integer}, skipped: {type: integer}, other_accounts: {type: integer},
@@ -88,6 +89,7 @@
       condition: "!isEmpty(doc.feed_connection) && !isEmpty(doc.feed_account_ref)"
       params: []
       contract:
+        agent: {money: false, destructive: false, decides: false}
         effect: transactional_action
         returns: {type: object, properties: {imported: {type: integer}, duplicates: {type: integer}, left: {type: integer}}}
         completion: "Up to 500 waiting feed lines of this account are bank transactions, or duplicates of ones already there"
@@ -99,6 +101,7 @@
       params:
         - {name: lines, label: Lines, type: text, required: true, description: "JSON: [{transaction, rule}], 1 to 500"}
       contract:
+        agent: {money: false, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {applied: {type: integer}, lines: {type: array, items: {type: object, properties: {id: {type: string, format: uuid},
                   rule: {type: string, format: uuid}, entity: {type: string}, number: {type: [string, "null"]}}}}}}
@@ -149,7 +152,10 @@
        read_only: true,
        params: [{name: window_days, type: int, label: Window (Days), description: "How far either side of the line's date to look; 30 when empty, at most 366"}],
        contract: {effect: query, returns: {type: object, properties: {unallocated_amount: {type: string}, suggestions: {type: array, items: {type: object}}}}, completion: "The vouchers that could settle what is left unallocated on this bank line are ranked, best first, and none is changed"}}
-    - {name: reconcile, label: Reconcile, docstatus: [1], permission: write, condition: "doc.unallocated_amount > 0.0"}
+    - {name: reconcile, label: Reconcile, docstatus: [1], permission: write, condition: "doc.unallocated_amount > 0.0",
+       params: [{name: vouchers, type: list, label: Vouchers, required: true, description: "The vouchers this line pays or receives",
+                 fields: [{name: payment_document, type: select, options: [PaymentEntry, JournalEntry], required: true, label: Voucher Type},
+                          {name: payment_entry, type: link, required: true, label: Voucher}, {name: allocated_amount, type: decimal, label: Amount}]}]}
     - {name: unreconcile, label: Undo Reconciliation, docstatus: [1], permission: write, condition: "doc.allocated_amount > 0.0",
        params: [{name: payment_entry, label: Voucher, description: "Only this voucher's allocation is undone; all of them when empty"}],
        contract: {effect: transactional_action, returns: {type: object, properties: {id: {type: string, format: uuid, x-ferrum-link: BankTransaction}, unallocated_amount: {type: string}, allocated_amount: {type: string}}}, completion: "The allocations of the line (or of the one voucher given) are taken off it and those vouchers are no longer marked cleared, committed with this receipt", compensate_with: reconcile}}
@@ -172,12 +178,14 @@
       params:
         - {name: rule, label: Bank Rule, type: link, to: BankRule, description: "Empty: the first rule that fits the line"}
       contract:
+        agent: {money: false, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {rule: {type: string, format: uuid}, entity: {type: string}, entry: {type: string, format: uuid}, number: {type: [string, "null"]}}}
         completion: "The line is booked by the rule as a submitted entry and reconciled with it"
   list: {columns: [date, bank_account, reference_number, deposit, withdrawal, unallocated_amount, status], sort: date desc}
 
 - name: StatementFormat
+  agent: {money: false, decides: false, sends: false}
   label: Statement Format
   module: finance
   kind: master
@@ -193,6 +201,7 @@
   list: {columns: [format_name, kind, disabled], sort: format_name asc}
 
 - name: BankRule
+  agent: {money: false, decides: false, sends: false}
   label: Bank Rule
   module: finance
   kind: master
@@ -225,6 +234,7 @@
   list: {columns: [priority, rule_name, bank_account, direction, book_as, automatic], sort: priority asc}
 
 - name: BankFeedLine
+  agent: {money: false, decides: false, sends: false}
   label: Bank Feed Line
   module: finance
   kind: master

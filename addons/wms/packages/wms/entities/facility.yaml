@@ -63,6 +63,13 @@
     - {name: blocked_reason, type: data, visible_if: "doc.status == 'Blocked'"}
     - {name: frozen_by, type: link, to: CycleCount, read_only: true, no_copy: true, label: Being Counted By}
   unique: [[warehouse, bin_code]]
+  actions:
+    - {name: change_stock_status, label: Change Stock Status, permission: create, collection: true,
+       params: [{name: position, label: Position, type: data, required: true, description: "A stock position's id"}, {name: to, label: To, required: true, description: "Available, Inspection, Quarantine, Blocked"}, {name: reason, label: Reason, required: true}, {name: qty, label: Quantity, type: decimal, description: "Empty: all of it"}],
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {changed: {type: boolean}}}, completion: "The stock's status is changed with who and why. Warehouse Manager"}}
+    - {name: move_stock, label: Move Stock, permission: create, collection: true,
+       params: [{name: warehouse, label: Warehouse, type: link, to: Warehouse, required: true}, {name: item, label: Item, type: link, to: Item, required: true}, {name: from_bin, label: From Bin, required: true}, {name: to_bin, label: To Bin, required: true}, {name: qty, label: Quantity, type: decimal, required: true}, {name: lot, label: Lot}, {name: serial, label: Serial}, {name: owner, label: Owner, type: link, to: Customer}, {name: reason, label: Reason, required: true}, {name: status, label: Status}],
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {moved: {type: boolean}}}, completion: "Stock moved by hand, with no task, is recorded with who and why; refused if a task counts on it. Warehouse Operator or Manager"}}
   list: {columns: [bin_code, zone, kind, status], sort: pick_sequence asc}
 
 - name: ReplenishmentRule

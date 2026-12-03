@@ -356,3 +356,242 @@ async fn price_document(hc: &mut HookCtx<'_>, company_doc: &Doc, params: &Value)
     calculate(hc.kernel, hc.ctx, hc.tx, &ent, &mut doc, side).await?;
     Ok(json!({"document": doc}))
 }
+
+/// The gate's key for a route's write (the add-ons' screens): the request's `Idempotency-Key`, 8 to 200 characters,
+/// or a key made for this one request when it sends none (a retry without one is a new request, as before the route
+/// went through the gate; each operation's own state check refuses a second release or decision).
+pub fn request_key(req: &ferrum_kernel::SiteRequest) -> Result<String> {
+    let sent = req.headers.iter().find(|(h, _)| h.eq_ignore_ascii_case("idempotency-key")).map(|(_, v)| v);
+    match sent.map(|v| v.as_str().map(str::trim)) {
+        None => Ok(Uuid::now_v7().to_string()),
+        Some(Some(k)) if (8..=200).contains(&k.chars().count()) => Ok(k.to_string()),
+        Some(_) => Err(Error::field("Idempotency-Key", "is 8 to 200 characters")),
+    }
+}
+
+// ───────────────────────────── stock and invoices for another app's record (erp-ops-fs) ─────────────────────────────
+
+/// Who an operation for another app's record acts as (DECISIONS, 21 Nov, "whose right it is"): called directly by a
+/// person or an agent, the caller, with their own rights; called by an app through a granted use (`Kernel::call_tx`
+/// runs it as the system on the person's behalf, naming the app), the engine, the administrator's grant being the
+/// right, with the person still recorded as who acted. Every input is checked either way.
+fn acting(hc: &HookCtx<'_>) -> ferrum_kernel::Ctx {
+    hc.ctx.clone()
+}
+
+/// A direct caller's right to `action` on `entity`; an app's call has its grant instead.
+fn may(hc: &HookCtx<'_>, entity: &str, action: Action) -> Result<()> {
+    if hc.ctx.is_system { Ok(()) } else { hc.ctx.require(entity, action).map(|_| ()) }
+}
+
+/// An app's call through its granted use leaves an audit entry on the record it made or changed, naming the app beside
+/// the person (the entry's actor); a direct call needs none (its own audit names the person).
+async fn told_app(hc: &mut HookCtx<'_>, entity: &str, record: Uuid, operation: &str) -> Result<()> {
+    let Some(app) = hc.ctx.app.clone() else { return Ok(()) };
+    ferrum_kernel::audit::record(hc.tx, hc.ctx, entity, record, "app_call", None, json!({"app": app, "operation": operation})).await
+}
+
+/// The company's default accounts an issue for another app's record may be charged to, by role.
+const CHARGE_TO: &[&str] = &["cogs_account", "stock_adjustment_account", "default_expense_account"];
+
+/// `reference {entity, id, label}`: the caller's record, kept on ERP's as plain fields (no link to an app that may
+/// not be installed).
+fn reference(params: &Value) -> Result<Value> {
+    let r = params.get("reference").filter(|r| r.is_object()).ok_or_else(|| Error::field("reference", "name the record this is for"))?;
+    let entity = text(r, "entity").ok_or_else(|| Error::field("reference.entity", "is required"))?;
+    let rid = uuid_of(r, "id").map_err(|_| Error::field("reference.id", "is not an id"))?.ok_or_else(|| Error::field("reference.id", "is required"))?;
+    let label: String = text(r, "label").unwrap_or_default().chars().take(140).collect();
+    Ok(json!({"reference_entity": entity.chars().take(80).collect::<String>(), "reference_id": rid, "reference_label": label}))
+}
+
+/// The `lines` rows, each `qty` a number above zero (named `lines[i].qty` when not).
+fn lines(params: &Value) -> Result<Vec<Value>> {
+    let rows = list(params, "lines")?;
+    for (i, row) in rows.iter().enumerate() {
+        let qty = amount(row, "qty", i)?;
+        if qty <= Decimal::ZERO {
+            return Err(Error::Validation(vec![FieldError::new("qty", "must be more than zero").in_row("lines", i)]));
+        }
+    }
+    Ok(rows)
+}
+
+/// `inventory.company.issue_stock {warehouse, posting_date?, reference, lines: [{item, qty, uom?, batch?,
+/// serial?}]}`: a Material Issue from the warehouse for the caller's record, made and submitted as the person, by the
+/// stock entry's own path (valuation, posting, the period's lock, the negative-stock rule).
+async fn issue_stock(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result<Value> {
+    let me = acting(hc);
+    hc.kernel.get_tx(&me, hc.tx, "Company", cid, false).await?;
+    let warehouse = uuid_of(params, "warehouse")?.ok_or_else(|| Error::field("warehouse", "is required"))?;
+    let owned: Option<Uuid> = sqlx::query_scalar("select company from e_warehouse where tenant_id = $1 and id = $2")
+        .bind(hc.ctx.tenant)
+        .bind(warehouse)
+        .fetch_optional(&mut **hc.tx)
+        .await?
+        .flatten();
+    if owned != Some(cid) {
+        return Err(Error::field("warehouse", "is not a warehouse of this company"));
+    }
+    let on = date_of(params, "posting_date")?.unwrap_or_else(|| me.today());
+    let refs = reference(params)?;
+    // What the issue is charged to: one of the company's own default accounts, by its role, never an account the
+    // caller picks; none named, the stock entry's own default (the stock adjustment account).
+    let charge = match text(params, "charge_to") {
+        None => None,
+        Some(role) => {
+            if !CHARGE_TO.contains(&role) {
+                return Err(Error::field("charge_to", format!("one of {}", CHARGE_TO.join(", "))));
+            }
+            let co = company(hc.kernel, &sys(hc.ctx), hc.tx, cid).await?;
+            Some(co.account(role).ok_or_else(|| Error::field("charge_to", format!("the company has no {role} set")))?)
+        }
+    };
+    let items: Vec<Value> = lines(params)?
+        .iter()
+        .map(|l| {
+            json!({"item": l.get("item"), "qty": l.get("qty"), "uom": l.get("uom"), "source_warehouse": warehouse,
+                   "batch_no": l.get("batch"), "serial_no": l.get("serial"), "expense_account": charge})
+        })
+        .collect();
+    let draft = json!({"purpose": "Material Issue", "company": cid, "posting_date": on, "items": items});
+    let made = hc.kernel.insert_tx(&me, hc.tx, "StockEntry", draft.as_object().cloned().unwrap_or_default()).await?;
+    let entry = id(&made, "id").ok_or_else(|| Error::internal("a stock entry without its id"))?;
+    // Read-only, so set by the engine: the record it is for.
+    hc.kernel.set_values_tx(&sys(hc.ctx), hc.tx, "StockEntry", entry, refs.as_object().cloned().unwrap_or_default()).await?;
+    let done = hc.kernel.submit_tx(&me, hc.tx, "StockEntry", entry, None).await?;
+    told_app(hc, "StockEntry", entry, "inventory.company.issue_stock").await?;
+    let co = company(hc.kernel, &sys(hc.ctx), hc.tx, cid).await?;
+    Ok(json!({"id": entry, "name": done.get("number"), "value": {"amount": done.get("total_amount"), "currency": co.currency_code}}))
+}
+
+/// `selling.company.draft_invoice {customer, currency?, due_date?, tax_template?, reference, lines:
+/// [{item?, description, qty, rate}]}`: a draft Sales Invoice for the caller's record, made as the person and priced
+/// and taxed by the invoice's own calculation; a person or a later call submits it.
+async fn draft_invoice(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result<Value> {
+    let me = acting(hc);
+    may(hc, "SalesInvoice", Action::Create)?;
+    hc.kernel.get_tx(&me, hc.tx, "Company", cid, false).await?;
+    let customer = uuid_of(params, "customer")?.ok_or_else(|| Error::field("customer", "is required"))?;
+    hc.kernel.get_tx(&me, hc.tx, "Customer", customer, false).await.map_err(|e| match e {
+        Error::NotFound(_) => Error::field("customer", "is not a customer you may read"),
+        e => e,
+    })?;
+    let refs = reference(params)?;
+    let rows = lines(params)?;
+    let mut items = Vec::new();
+    for (i, l) in rows.iter().enumerate() {
+        let rate = amount(l, "rate", i)?;
+        if rate < Decimal::ZERO {
+            return Err(Error::Validation(vec![FieldError::new("rate", "cannot be below zero").in_row("lines", i)]));
+        }
+        let discount = amount(l, "discount_percent", i)?;
+        if discount < Decimal::ZERO || discount > Decimal::ONE_HUNDRED {
+            return Err(Error::Validation(vec![FieldError::new("discount_percent", "is 0 to 100").in_row("lines", i)]));
+        }
+        let description = text(l, "description").ok_or_else(|| Error::Validation(vec![FieldError::new("description", "is required").in_row("lines", i)]))?;
+        items.push(json!({"item": l.get("item"), "description": description, "qty": l.get("qty"), "price_list_rate": rate.to_string(),
+                          "discount_percent": discount.to_string()}));
+    }
+    let mut draft = json!({"company": cid, "customer": customer, "items": items});
+    for (k, v) in refs.as_object().into_iter().flatten() {
+        draft[k] = v.clone();
+    }
+    for k in ["currency", "due_date", "tax_template"] {
+        if let Some(v) = text(params, k) {
+            draft[k] = json!(v);
+        }
+    }
+    // The operation is the authority for the rate: made with the engine's rights (the caller's identity kept), so a
+    // field rule that drops a typed price for this person does not apply; the right was checked above.
+    let made = hc.kernel.insert_tx(&crate::util::elevated(&me), hc.tx, "SalesInvoice", draft.as_object().cloned().unwrap_or_default()).await?;
+    let inv = id(&made, "id").ok_or_else(|| Error::internal("an invoice without its id"))?;
+    told_app(hc, "SalesInvoice", inv, "selling.company.draft_invoice").await?;
+    let code: Option<String> = sqlx::query_scalar("select code from e_currency where tenant_id = $1 and id = $2")
+        .bind(hc.ctx.tenant)
+        .bind(id(&made, "currency"))
+        .fetch_optional(&mut **hc.tx)
+        .await?;
+    Ok(json!({"id": inv, "name": made.get("number"), "total": {"amount": made.get("grand_total"), "currency": code}}))
+}
+
+/// `inventory.company.cancel_issue {entry}`: an issue made by `issue_stock` cancelled by the stock entry's own path (its
+/// reversal, the period's lock), as the person; asked again of a cancelled one, it answers the same and changes nothing.
+async fn cancel_issue(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result<Value> {
+    let me = acting(hc);
+    let entry = uuid_of(params, "entry")?.ok_or_else(|| Error::field("entry", "is required"))?;
+    let doc = hc.kernel.get_tx(&me, hc.tx, "StockEntry", entry, true).await?;
+    if id(&doc, "company") != Some(cid) || s(&doc, "reference_entity").is_none() || s(&doc, "purpose") != Some("Material Issue") {
+        return Err(Error::field("entry", "is not an issue made for another app's record in this company"));
+    }
+    let done = match doc.get("docstatus").and_then(Value::as_i64) {
+        Some(1) => {
+            let done = hc.kernel.cancel_tx(&me, hc.tx, "StockEntry", entry, None).await?;
+            told_app(hc, "StockEntry", entry, "inventory.company.cancel_issue").await?;
+            done
+        }
+        Some(2) => doc,
+        _ => return Err(Error::field("entry", "is not submitted")),
+    };
+    Ok(json!({"id": entry, "name": done.get("number"), "status": "Cancelled"}))
+}
+
+/// `inventory.company.stock_available {lines: [{item, warehouse}]}`: what is in each warehouse of the company, from
+/// the balance the stock entry's submit checks, as the person may read stock there; no value, no cost.
+async fn stock_available(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result<Value> {
+    let me = acting(hc);
+    may(hc, "StockEntry", Action::Read)?;
+    let mut out = Vec::new();
+    for (i, l) in list(params, "lines")?.iter().enumerate() {
+        let named = |k: &str| uuid_of(l, k).ok().flatten().ok_or_else(|| Error::Validation(vec![FieldError::new(k, "is required").in_row("lines", i)]));
+        let (item, warehouse) = (named("item")?, named("warehouse")?);
+        let wh = hc.kernel.get_tx(&me, hc.tx, "Warehouse", warehouse, false).await.map_err(|e| match e {
+            Error::NotFound(_) => Error::Validation(vec![FieldError::new("warehouse", "is not a warehouse you may read").in_row("lines", i)]),
+            e => e,
+        })?;
+        if id(&wh, "company") != Some(cid) {
+            return Err(Error::Validation(vec![FieldError::new("warehouse", "is not this company's").in_row("lines", i)]));
+        }
+        let row: Option<(Decimal, Option<String>)> = sqlx::query_as(
+            "select coalesce(b.qty, 0), u.uom_name from e_item i left join stock_balance b on b.tenant_id = i.tenant_id and b.item_id = i.id and b.warehouse_id = $3 \
+             left join e_uom u on u.tenant_id = i.tenant_id and u.id = i.stock_uom where i.tenant_id = $1 and i.id = $2",
+        )
+        .bind(hc.ctx.tenant)
+        .bind(item)
+        .bind(warehouse)
+        .fetch_optional(&mut **hc.tx)
+        .await?;
+        let (qty, uom) = row.ok_or_else(|| Error::Validation(vec![FieldError::new("item", "is not an item here").in_row("lines", i)]))?;
+        out.push(json!({"item": item, "warehouse": warehouse, "qty": qty.normalize().to_string(), "uom": uom}));
+    }
+    Ok(json!({"lines": out}))
+}
+
+/// The company's stock operations for other apps' records (inventory package).
+pub struct StockOps;
+
+#[async_trait::async_trait]
+impl DocHook for StockOps {
+    async fn action(&self, hc: &mut HookCtx<'_>, name: &str, doc: &Doc, params: &Value) -> Result<Option<Value>> {
+        let cid = id(doc, "id").ok_or_else(|| Error::internal("company without id"))?;
+        match name {
+            "issue_stock" => issue_stock(hc, cid, params).await.map(Some),
+            "cancel_issue" => cancel_issue(hc, cid, params).await.map(Some),
+            "stock_available" => stock_available(hc, cid, params).await.map(Some),
+            _ => Ok(None),
+        }
+    }
+}
+
+/// An invoice drafted for another app's record (`selling.company.draft_invoice`).
+pub struct InvoiceOps;
+
+#[async_trait::async_trait]
+impl DocHook for InvoiceOps {
+    async fn action(&self, hc: &mut HookCtx<'_>, name: &str, doc: &Doc, params: &Value) -> Result<Option<Value>> {
+        if name != "draft_invoice" {
+            return Ok(None);
+        }
+        let cid = id(doc, "id").ok_or_else(|| Error::internal("company without id"))?;
+        draft_invoice(hc, cid, params).await.map(Some)
+    }
+}

@@ -1,5 +1,5 @@
 package: selling
-version: 0.2.2
+version: 0.2.4
 label: Selling
 description: Sales orders, deliveries and invoices with exact tax maths, receivables and pricing rules.
 depends: [accounting, inventory]
@@ -21,6 +21,14 @@ overlays:
           description: "Lines of this item are what a sale's delivery costs: free-delivery promotions take them off, and no other promotion does"}}
   - entity: Company
     ops:
+      - {op: add_action, action: {name: draft_invoice, label: Draft an Invoice for a Record, permission: read, hidden: true,
+          params: [{name: customer, label: Customer, type: link, to: Customer, required: true}, {name: currency, label: Currency, type: link, to: Currency},
+                   {name: due_date, label: Due Date, type: date}, {name: tax_template, label: Taxes, type: link, to: TaxTemplate}, {name: reference, label: For, type: row, required: true, fields: [{name: entity, label: Entity, type: data, required: true}, {name: id, label: Record Id, type: data, required: true}, {name: label, label: Label, type: data}]},
+                   {name: lines, label: Lines, type: list, required: true, max_items: 500, fields: [{name: item, label: Item, type: link, to: Item}, {name: description, label: Description, type: text, required: true},
+                     {name: qty, label: Quantity, type: decimal, required: true}, {name: rate, label: Rate, type: decimal, required: true}, {name: discount_percent, label: Discount (%), type: decimal}]}],
+          contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action,
+            returns: {type: object, properties: {id: {type: string, format: uuid, x-ferrum-link: SalesInvoice}, name: {type: [string, "null"]}, total: {type: object, properties: {amount: {type: [string, number, "null"]}, currency: {type: [string, "null"]}}}}},
+            completion: "A draft Sales Invoice of the lines for the customer, made for the record named in reference with each line's rate and discount as given (a direct caller needs the right to make one and to read the customer; an app's call has its granted use), taxed by the invoice's own calculation, exists once per effect key, committed with this receipt; a person or a later call submits it"}}}
       - {op: add_field, column: true, after: fy_start_month, field: {name: time_zone, type: data, max_length: 64, label: Time Zone,
           description: "IANA time zone (Europe/Berlin) promotions' days and hours are read in; empty: the workspace's"}}
       - {op: add_field, column: true, after: time_zone, field: {name: reservation_policy, type: select, options: [Count Only, Hold], default: Count Only, label: Stock Reservation,
@@ -53,6 +61,7 @@ overlays:
             - {name: email, label: Email}
             - {name: phone, label: Phone}
           contract:
+            agent: {money: false, destructive: false, decides: false}
             effect: transactional_action
             returns: {type: object, properties: {customer: {type: string, format: uuid, x-ferrum-link: Customer}, created: {type: boolean}}}
             completion: "The person's customer: the oldest enabled one with this email (or phone), or an Individual customer made now"

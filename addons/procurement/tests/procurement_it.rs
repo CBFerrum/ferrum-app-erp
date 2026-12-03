@@ -707,10 +707,11 @@ async fn scenario() {
     assert_refused(t.k.cancel(&buyer, "RequestForQuotation", rfq_id, None).await, "cancel the supplier quotations");
 
     // Answers taken by phone: a draft quotation from one invited supplier, which the record page
-    // asks for (its action declares the supplier, required).
+    // asks for (its action declares the supplier, required). A parameter declared `ask: false` (the lines code passes)
+    // is never asked by the page.
     let asks = |entity: &str, action: &str| -> Vec<(String, bool)> {
         let def = buyer.schema.entity(entity).and_then(|e| e.def.actions.iter().find(|a| a.name == action)).expect("the action");
-        def.params.iter().map(|p| (p.name.clone(), p.required)).collect()
+        def.params.iter().filter(|p| p.ask).map(|p| (p.name.clone(), p.required)).collect()
     };
     assert_eq!(asks("RequestForQuotation", "make_supplier_quotation"), vec![("supplier".to_string(), true)]);
     assert_eq!(asks("MaterialRequest", "make_purchase_order"), vec![("supplier".to_string(), false)]);

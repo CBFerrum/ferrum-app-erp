@@ -92,6 +92,7 @@
     - {name: standard_number, type: data, max_length: 10, in_list: true, label: Stands For, description: "The standard chart's number of the account whose part it plays (2131: output tax). Empty: none"}
 
 - name: ChartTemplate
+  agent: {money: false, decides: false, sends: false}
   label: Chart of Accounts Template
   kind: master
   module: setup

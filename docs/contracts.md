@@ -178,3 +178,35 @@ PINs by one person, further tries are refused for that time.
 
 Not in it: closing periods, reports, set-up, the trade documents' own hooks and everything under
 `addons/`. They are ERP's, and apps reach them through documents and reports.
+
+## Financial statements from a layout
+
+`accounting.financial_report.run` (a query; `id` is a Financial Report Layout) answers the statement the layout
+describes, `{columns, rows, meta: {layout, from_date, to_date, unplaced, unplaced_count, company, currency}}`, with the
+parameters `company?` (the layout's, else the caller's default), `from_date?`, `to_date?`, `finance_book?`,
+`cost_center?`, `project?`, `dimension?`, `dimension_value?`. It is the built-in report `financial_statement` (whose
+`report` parameter takes a layout's id or name) run as the caller: it is refused, never a figure, unless the caller
+reads every journal entry of the company (a company scope is enough). Another app showing it to a person calls it with
+`Kernel::invoke` under that person's context, never with `call_tx`. Each row is `{account, <column code>: amount,
+_indent, _bold}`; an account listed beneath its row adds `account_id` and `_drill` (the general ledger over the first
+column's span). Amounts are exact text at the currency's precision; an empty value (a division by zero) is null.
+`tests/financial_report_it.rs` runs it.
+
+## Stock and invoices for another app's record
+
+Actions on the company (`id` is the company's), which an app calls through `uses` and `Kernel::call_tx` with a key of
+its own (its record's id makes it unique):
+
+| Operation | Input (`params`) | Answer |
+|---|---|---|
+| `inventory.company.issue_stock` (inventory ^0.1) | `warehouse`, `posting_date?` (today), `charge_to?` (`cogs_account`, `stock_adjustment_account` or `default_expense_account`: the company's own account of that role, refused when it has none; empty: stock adjustment), `reference: {entity, id, label?}`, `lines: [{item, qty, uom?, batch?, serial?}]` (1 to 500, `qty` above zero) | `{id, name, value: {amount, currency}}`: the submitted Material Issue |
+| `inventory.company.cancel_issue` (inventory ^0.1) | `entry` (an issue it made) | `{id, name, status}`; again on a cancelled one, the same |
+| `inventory.company.stock_available` (inventory ^0.1, a query) | `lines: [{item, warehouse}]` | `{lines: [{item, warehouse, qty, uom}]}`, no cost |
+| `selling.company.draft_invoice` (selling ^0.2) | `customer`, `currency?`, `due_date?`, `tax_template?`, `reference`, `lines: [{item?, description, qty, rate, discount_percent?}]` (`rate` at least zero, kept as given) | `{id, name, total: {amount, currency}}`: the draft |
+
+Whose right it is (DECISIONS, 21 Nov): a person or an agent calling directly acts with their own rights (make,
+submit or cancel a stock entry; make a sales invoice; read the customer, stock and the warehouse); an app calling
+through a granted `uses` acts with the engine's rights, the grant being the right, the person recorded as who acted
+and the app as who asked; the calling app checks its own record's right. Every input is checked either way, and the
+documents' refusals hold (a closed period, stock below zero where the company does not allow it). An invoice keeps
+each line's `rate` and `discount_percent` (0 to 100) as given. `tests/ops_fs_it.rs` calls them as an app does.

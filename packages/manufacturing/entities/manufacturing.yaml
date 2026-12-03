@@ -154,6 +154,7 @@
     - {name: planned_qty, type: decimal, min: "0", in_list: true, label: Plan For, description: "What planning uses: the forecast unless you change it"}
 
 - name: DemandForecast
+  agent: {money: false, decides: false, sends: false}
   label: Demand Forecast
   kind: document
   module: manufacturing
@@ -179,6 +180,7 @@
       permission: write
       params: []
       contract:
+        agent: {money: false, destructive: false, decides: false}
         effect: transactional_action
         returns: {type: object, properties: {items: {type: integer}, lines: {type: integer}, from: {type: string}, to: {type: string}}}
         completion: "The forecast's lines hold each item's expected demand for each month ahead, from the stock ledger as it is now; figures a person changed are kept, committed with this receipt"

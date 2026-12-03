@@ -34,6 +34,9 @@ pub fn packages() -> std::result::Result<Vec<ferrum_meta::Package>, ferrum_meta:
 /// Registers this app's document hooks and endpoints.
 pub fn register(h: &mut HookRegistry) {
     h.register("ProductionRevision", Arc::new(RevisionHook));
+    for entity in ["ProductionRun", "ProductionRevision"] {
+        h.register(entity, Arc::new(Runs));
+    }
     h.register("QualityHold", Arc::new(HoldHook));
     h.add_event_sink(Arc::new(Events));
     h.add_site("mes", Arc::new(MesSite));
@@ -185,27 +188,11 @@ fn param(req: &SiteRequest, k: &str) -> Result<String> {
 async fn route(k: &Kernel, ctx: &Ctx, tx: &mut Tx, req: &SiteRequest, segments: &[&str]) -> Result<Value> {
     let uuid = |s: &str| s.parse::<Uuid>().map_err(|_| Error::NotFound("record".into()));
     match (req.method.as_str(), segments) {
-        ("POST", ["runs", run, "release"]) => {
-            may(ctx, SUPERVISE)?;
-            let event =
-                serde_json::from_slice::<Value>(&req.body).ok().and_then(|v| v["event_id"].as_str().and_then(|e| e.parse().ok())).unwrap_or_else(Uuid::now_v7);
-            runs::release(k, ctx, tx, uuid(run)?, event).await
-        }
-        ("POST", ["runs", run, "materials"]) => {
-            may(ctx, SUPERVISE)?;
-            let found = serde_json::from_slice::<Value>(&req.body).ok().and_then(|v| v["found"].as_str().map(str::to_string)).unwrap_or_default();
-            runs::confirm_materials(k, ctx, tx, uuid(run)?, &found).await
-        }
-        ("POST", ["runs", run, "events"]) => {
-            may(ctx, READ)?;
-            let e: runs::Event = serde_json::from_slice(&req.body).map_err(|e| Error::invalid(format!("the request body: {e}")))?;
-            runs::record(k, ctx, tx, uuid(run)?, &e).await
-        }
-        ("POST", ["revisions", revision, "approve"]) => {
-            may(ctx, SUPERVISE)?;
-            runs::approve(k, ctx, tx, uuid(revision)?).await?;
-            Ok(json!({"approved": true}))
-        }
+        // Every change is an operation of the gate, the same an agent or a terminal's program runs (`Runs`).
+        ("POST", ["runs", run, "release"]) => op(k, ctx, req, "production_run.release_run", run).await,
+        ("POST", ["runs", run, "materials"]) => op(k, ctx, req, "production_run.confirm_materials", run).await,
+        ("POST", ["runs", run, "events"]) => op(k, ctx, req, "production_run.record_event", run).await,
+        ("POST", ["revisions", revision, "approve"]) => op(k, ctx, req, "production_revision.approve_revision", revision).await,
         ("GET", ["trace", direction @ ("forward" | "back")]) => {
             may(ctx, READ)?;
             let (item, lot) = (uuid(&param(req, "item")?)?, param(req, "lot")?);
@@ -226,6 +213,64 @@ async fn route(k: &Kernel, ctx: &Ctx, tx: &mut Tx, req: &SiteRequest, segments: 
             Ok(json!({"events": rows}))
         }
         _ => Err(Error::NotFound("route".into())),
+    }
+}
+
+/// Runs `mes.{capability}` on record `id` through the gate as the caller, the body its parameters, under the request's
+/// `Idempotency-Key`, or a key made for the request when it sends none.
+async fn op(k: &Kernel, ctx: &Ctx, req: &SiteRequest, capability: &str, id: &str) -> Result<Value> {
+    let id: Uuid = id.parse().map_err(|_| Error::NotFound("record".into()))?;
+    let params = if req.body.iter().all(u8::is_ascii_whitespace) {
+        json!({})
+    } else {
+        serde_json::from_slice::<Value>(&req.body).map_err(|e| Error::invalid(format!("the request body: {e}")))?
+    };
+    let params = if params.is_null() { json!({}) } else { params };
+    let inv = ferrum_kernel::capability::Invocation::new(format!("mes.{capability}"), json!({"id": id, "params": params}))
+        .key(ferrum_app_erp::offered::request_key(req)?);
+    Ok(k.invoke(ctx, inv).await?.result)
+}
+
+/// A run's and a revision's operations as contracted actions, kept to the roles the routes asked for.
+struct Runs;
+
+#[async_trait]
+impl DocHook for Runs {
+    async fn action(&self, hc: &mut HookCtx<'_>, name: &str, doc: &Doc, params: &Value) -> Result<Option<Value>> {
+        let (k, ctx) = (hc.kernel, hc.ctx);
+        let record = ferrum_domain::util::id(doc, "id").ok_or_else(|| Error::internal("a record without its id"))?;
+        let tx = &mut *hc.tx;
+        let text = |key: &str| params.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+        let out = match (hc.entity.def.name.as_str(), name) {
+            ("ProductionRun", "release_run") => {
+                may(ctx, SUPERVISE)?;
+                runs::release(k, ctx, tx, record, text("event_id").parse().unwrap_or_else(|_| Uuid::now_v7())).await?
+            }
+            ("ProductionRun", "confirm_materials") => {
+                may(ctx, SUPERVISE)?;
+                runs::confirm_materials(k, ctx, tx, record, &text("found")).await?
+            }
+            ("ProductionRun", "record_event") => {
+                may(ctx, READ)?;
+                // Empty parameters are left out, so each step reads only its own.
+                let given: serde_json::Map<String, Value> = params
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter(|(_, v)| !v.is_null() && v.as_str() != Some(""))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                let e: runs::Event = serde_json::from_value(Value::Object(given)).map_err(|e| Error::invalid(format!("the step: {e}")))?;
+                runs::record(k, ctx, tx, record, &e).await?
+            }
+            ("ProductionRevision", "approve_revision") => {
+                may(ctx, SUPERVISE)?;
+                runs::approve(k, ctx, tx, record).await?;
+                json!({"approved": true})
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(out))
     }
 }
 

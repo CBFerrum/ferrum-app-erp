@@ -35,6 +35,13 @@
     - {name: label_checked, type: check, read_only: true, no_copy: true}
     - {name: handed_over_at, type: datetime, read_only: true, no_copy: true}
     - {name: delivery_note, type: link, to: DeliveryNote, read_only: true, no_copy: true}
+  actions:
+    - {name: verify, label: Verify, permission: read,
+       params: [{name: code, label: Code Scanned, required: true}, {name: lot, label: Lot}, {name: qty, label: Quantity, type: decimal, required: true}],
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "What was packed is checked against the shipment; a mismatch is recorded and answered in refused. Warehouse Operator or Manager"}}
+    - {name: hand_over, label: Hand Over, permission: read,
+       params: [{name: carrier, label: Carrier, required: true}, {name: tracking, label: Tracking Number, required: true}, {name: label, label: Label Scanned, required: true, description: "Must read the same as the tracking number"}, {name: weighed_kg, label: Weighed (kg), type: decimal}],
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "The shipment is handed to its carrier once, with its tracking number. Warehouse Operator or Manager"}}
   list: {columns: [reference, customer, carrier, status], sort: reference desc}
 
 - name: ReturnLine
@@ -66,4 +73,11 @@
     - {name: authorized_on, type: date, required: true, default_expr: today, in_list: true}
     - {name: items, type: table, of: ReturnLine, required: true}
     - {name: status, type: select, options: [Authorized, Received, Dispositioned, Closed], default: Authorized, read_only: true, no_copy: true, in_list: true, in_filter: true}
+  actions:
+    - {name: receive, label: Receive, permission: read,
+       params: [],
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "The returned goods are received into the return's holding place. Warehouse Operator or Manager"}}
+    - {name: dispose, label: Decide, permission: read,
+       params: [{name: line, label: Line, type: data, required: true, description: "The return line's id"}, {name: decision, label: Decision, required: true}, {name: reason, label: Reason}],
+       contract: {agent: {money: false, destructive: true, decides: false}, effect: transactional_action, returns: {type: object}, completion: "What happens to a returned line is decided and done once. Warehouse Manager"}}
   list: {columns: [number, customer, authorized_on, status], sort: authorized_on desc}

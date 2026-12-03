@@ -1,5 +1,39 @@
 # Changelog
 
+## ERP 0.42.0: the financial report designer (accounting 0.4.2)
+
+- A Financial Report Layout is a record: rows take accounts by number range (numbers compared as numbers when both
+  are digits, 999 before 1000), root type, account type or group, or are headings, formulas over other rows
+  (`[R10] - [R20]`, parsed by the platform's formula parser, exact decimals) or the profit not yet closed to equity;
+  columns are periods, years to date and balances, each shifted back by periods or years, or formulas over other
+  columns. Saving refuses a bad or repeated code, a formula naming a code that is not there, a cycle, an Accounts row
+  with no criterion, a range that starts after its end, and more than 300 rows or 12 columns.
+- Run it as the built-in report Financial Statement (`report`: a layout's id or name, so a shipped dashboard keeps
+  working) or as the layout's operation `accounting.financial_report.run` (a query with a contract): either way only
+  someone who reads every journal entry of the company sees a figure. Amounts are exact text at the company
+  currency's precision; accounts with a balance that no row takes are listed in `meta.unplaced`; a division by zero
+  is empty. Two layouts are seeded: Income Statement by Type and Balance Sheet by Type. A country's or a standard's
+  layout is a seed of its add-on, never code.
+- Two operations for another app's record, so no app writes ERP's records or compiles against ERP (Field Service
+  first), each on the company: `inventory.company.issue_stock` (inventory 0.1.2) makes and submits a Material Issue of
+  the lines from a warehouse, `inventory.company.cancel_issue` cancels one, `inventory.company.stock_available` reads
+  what is in a warehouse (no cost), and `selling.company.draft_invoice` (selling 0.2.4) drafts a Sales Invoice keeping
+  each line's rate and discount as given. Called directly they act with the caller's rights; called by an app through a
+  granted use, with the engine's (the person recorded as who acted), every input checked either way; the documents'
+  own paths do the rest (valuation, posting, the period's lock, the negative-stock rule, taxes). The caller's record
+  stays on the document as `reference_entity`, `reference_id` (indexed) and `reference_label`.
+  `issue_stock` takes `charge_to`, the role of one of the company's own default accounts the issue is charged to
+  (`cogs_account`, `stock_adjustment_account`, `default_expense_account`; refused by name when the company has none
+  set; empty: stock adjustment); its cancel reverses to the same account.
+- The assistant's guide for ERP suggests recording a sale and reviewing last month's books, the two prompts the
+  platform's MCP server carried for ERP until it served each app's guide as a resource and a prompt (A4-P8).
+- Stock Operations 0.3.3 (package 0.1.1): `make_variants` declares `attributes` as rows `{attribute, value}` (one a
+  value; an attribute no row names takes all its values), which Commerce now sends; the older map is refused at the
+  gate. The action has its contract.
+- Procurement 0.2.4 (package 0.1.2): `make_purchase_order`'s `items` (the lines, by id) is declared with `ask: false`
+  (Ferrum's declared-but-not-asked parameter): the gate checks its shape, agents and the API may give it, and the record
+  page still asks for the supplier alone.
+
 ## ERP 0.41.2: a credit note leaves its order line as invoiced
 
 - A credit note no longer lowers its sales order line's billed quantity (since 0.37.0 every line of a return invoice
@@ -9,6 +43,15 @@
 
 ## ERP 0.41.1 and Finance 0.11.2: lines posted without a rate, from every caller, told and listed
 
+- Lists and rows as parameters are declared, so the gate refuses a row key or an item no declaration has before any
+  handler runs: `update_items` on sales and purchase orders (`items`: line changes; selling 0.2.3, buying 0.1.3),
+  Finance's `reconcile` (`vouchers`) and `change_plans` (`plans`), Procurement 0.2.3's `make_rfq`, `make_work_order`,
+  `make_stock_entry` (`items`: line ids) and `make_rfq`'s and `send`'s `suppliers`.
+- India 0.9.3: a provider's answer to `record_e_invoice`, `record_e_invoice_cancellation` and `record_e_way_bill` is
+  one `response` text (the JSON as it came, at most 64 KB), read for the fields each action takes; the e-way bill's
+  number may still be typed in instead.
+- Stock Operations 0.3.2: `make_variants` takes `attributes` as rows `{attribute, value}`, one a value, as well as the
+  older map attribute to values, which Commerce sends until it sends rows; `attributes` is declared as rows then.
 - Every posting straight to the ledger (`ledger::post`: another app's own postings, and `accounting.company.post_entry`)
   follows a journal entry's rule: a line given in the company's currency on an account kept in another takes that
   currency's amount at the day's rate, so the account's own balance moves and no caller changes; with no rate, or when

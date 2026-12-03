@@ -1,8 +1,9 @@
 package: accounting
-version: 0.4.1
+version: 0.4.2
 label: Accounting
 description: Universal journal (append-only, balanced in the database), payments with open-item allocation, period close, financial reports.
 depends: [core, parties, products, project_records]
+plain_tables: [upkeep_told]
 field_prefix: acc_
 
 overlays:
@@ -69,6 +70,7 @@ overlays:
             - {name: lines, type: text, label: Lines, required: true,
                description: "JSON: [{account, debit | credit, currency?, amount_txn?, exchange_rate?, customer?, supplier?, cost_center?, project?, against_entity?, against_id?, remarks?}], 1 to 500, balanced"}
           contract:
+            agent: {money: false, destructive: false, decides: true}
             effect: transactional_action
             returns: {type: object, properties: {entry: {type: [string, "null"], format: uuid}, debit: {type: string}, credit: {type: string}}}
             completion: "One balanced journal entry for the record is appended to the company's ledger (none when every line nets to nothing), committed with this receipt"
@@ -84,6 +86,7 @@ overlays:
             - {name: source_id, label: Source Id, required: true}
             - {name: on, type: date, label: On, description: "The reversals' date; today when empty"}
           contract:
+            agent: {money: false, destructive: true, decides: true}
             effect: transactional_action
             returns: {type: object, properties: {reversed: {type: integer}}}
             completion: "Every entry posted for the record and not reversed yet is reversed, once, committed with this receipt"
@@ -140,7 +143,7 @@ modules:
     icon: book
     order: 20
     items: [JournalEntry, JournalTemplate, PaymentEntry, PaymentInstrument, ModeOfPayment, BadDebtWriteOff, WriteOffReason, OpeningInvoice, Account, CostCenter, AccountingDimension, FinanceBook, FiscalYear, TaxTemplate, TaxRate, WithholdingCategory, WithholdingCertificate, StoredValueKind, StoredValueAccount, report:trial_balance, report:consolidated_trial_balance, report:general_ledger, report:deferred_revenue_and_expense,
-            report:profit_and_loss, report:balance_sheet, report:cash_flow, report:receivables, report:payables, report:statement_of_account, report:tax_summary, TaxReturn, TaxReturnDefinition, report:tax_return_documents, report:withholding, report:stored_value_liability, report:stored_value_statement, report:stored_value_movement]
+            report:profit_and_loss, report:balance_sheet, report:cash_flow, report:receivables, report:payables, report:statement_of_account, report:tax_summary, TaxReturn, TaxReturnDefinition, report:tax_return_documents, report:withholding, report:stored_value_liability, report:stored_value_statement, report:stored_value_movement, FinancialReport, report:financial_statement]
   - name: setup
     label: Setup
     icon: settings
@@ -179,6 +182,7 @@ roles:
       - {entity: ModeOfPayment, read: true, write: true, create: true, delete: true}
       - {entity: BadDebtWriteOff, read: true, write: true, create: true, delete: true, submit: true, cancel: true, export: true}
       - {entity: JournalTemplate, read: true, write: true, create: true, delete: true, export: true}
+      - {entity: FinancialReport, read: true, write: true, create: true, delete: true, export: true}
       - {entity: WriteOffReason, read: true, write: true, create: true, delete: true}
       - {entity: OpeningInvoice, read: true, write: true, create: true, delete: true, submit: true, cancel: true, export: true, import: true}
       - {entity: Company, read: true, write: true, create: true}
@@ -220,6 +224,7 @@ roles:
       - {entity: ModeOfPayment, read: true}
       - {entity: BadDebtWriteOff, read: true, write: true, create: true, delete: true}
       - {entity: JournalTemplate, read: true}
+      - {entity: FinancialReport, read: true}
       - {entity: WriteOffReason, read: true}
       - {entity: Account, read: true}
       - {entity: ChartTemplate, read: true}
@@ -293,3 +298,31 @@ documents:
           Box,Label,From the Books,Adjustment,Reason,Value
           {% for b in doc.boxes %}{{ b.code }},{{ b.label }},{{ b.computed|fixed(2) }},{{ b.adjustment|fixed(2) }},{{ b.adjustment_reason }},{{ b.value|fixed(2) }}
           {% endfor %}
+
+# Two generic layouts to start from (src/financial_report.rs); a country's or a standard's are seeds of its add-on.
+# Seeded once by name and never overwritten: a workspace edits its own copy.
+seed:
+  - entity: FinancialReport
+    key: [report_name]
+    records:
+      - report_name: Income Statement by Type
+        description: "Income and expenses by root type, each account listed, against the same period a year before."
+        rows:
+          - {code: R10, label: Income, kind: Accounts, root_type: Income, show_accounts: true, bold: true}
+          - {code: R20, label: Expenses, kind: Accounts, root_type: Expense, show_accounts: true, bold: true}
+          - {code: R30, label: Net Profit, kind: Formula, formula: "[R10] - [R20]", bold: true}
+        columns:
+          - {code: C1, label: This Period, kind: Period}
+          - {code: C2, label: A Year Before, kind: Period, offset_years: -1}
+          - {code: C3, label: Change, kind: Formula, formula: "[C1] - [C2]"}
+      - report_name: Balance Sheet by Type
+        description: "Assets, liabilities and equity by root type, with the profit not yet closed to equity, against a year before."
+        rows:
+          - {code: R10, label: Assets, kind: Accounts, root_type: Asset, show_accounts: true, bold: true}
+          - {code: R20, label: Liabilities, kind: Accounts, root_type: Liability, show_accounts: true, bold: true}
+          - {code: R30, label: Equity, kind: Accounts, root_type: Equity, show_accounts: true, bold: true}
+          - {code: R40, label: Unclosed Profit, kind: Unclosed Profit, indent: 1}
+          - {code: R50, label: Liabilities and Equity, kind: Formula, formula: "[R20] + [R30] + [R40]", bold: true}
+        columns:
+          - {code: C1, label: Balance, kind: Balance}
+          - {code: C2, label: A Year Before, kind: Balance, offset_years: -1}
