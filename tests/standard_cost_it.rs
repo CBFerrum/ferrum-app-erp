@@ -163,12 +163,15 @@ async fn scenario() {
     s.check("one more at 10").await;
 
     // ── a_posting_waits_for_a_change_of_standard, and a change for a posting ──
+    // Into a warehouse that holds none of it yet: the change locks no balance there, so only the standards' lock
+    // (taken before any balance) makes the receipt wait for it.
+    let overflow = uid(&s.t.insert("Warehouse", json!({"warehouse_name": "Overflow", "company": cid.to_string()})).await);
     let u = s.update(&[(a, "12")]).await;
     let mut held = s.t.k.db.tenant_tx(s.t.ctx.tenant).await.unwrap();
     s.t.k.submit_tx(&s.t.ctx, &mut held, "StandardCostUpdate", u, None).await.expect("submitted, held");
     let receipt = {
         let (k, ctx, e) =
-            (s.t.k.clone(), s.t.ctx.clone(), s.entry(a, "Material Receipt", json!({"qty": "1", "basic_rate": "12", "target_warehouse": stores.to_string()})));
+            (s.t.k.clone(), s.t.ctx.clone(), s.entry(a, "Material Receipt", json!({"qty": "1", "basic_rate": "12", "target_warehouse": overflow.to_string()})));
         tokio::spawn(async move {
             let d = k.insert(&ctx, "StockEntry", obj(e)).await?;
             k.submit(&ctx, "StockEntry", uid(&d), None).await
@@ -177,7 +180,8 @@ async fn scenario() {
     assert!(holds_up(&s.t.k, &mut held, &receipt).await, "a receipt waits for the change of standard");
     held.commit().await.unwrap();
     receipt.await.unwrap().expect("received");
-    assert_eq!(s.stock(a, stores).await, (n("12"), n("144")), "valued at the new standard");
+    assert_eq!(s.stock(a, overflow).await, (n("1"), n("12")), "valued at the new standard");
+    assert_eq!(s.stock(a, stores).await, (n("11"), n("132")), "and what was on hand revalued");
     s.check("standard 12, then one received").await;
     let u = s.update(&[(a, "13")]).await;
     let mut held = s.t.k.db.tenant_tx(s.t.ctx.tenant).await.unwrap();
@@ -193,7 +197,7 @@ async fn scenario() {
     change.await.unwrap().expect("changed");
     let done = s.t.get("StandardCostUpdate", u).await;
     assert_eq!(dec(&done["items"][0]["stock_qty"]), n("18"), "it saw the receipt: {done:?}");
-    assert_eq!(s.stock(a, stores).await, (n("13"), n("169")));
+    assert_eq!(s.stock(a, stores).await, (n("12"), n("156")));
     s.check("standard 13 after a receipt").await;
 
     // ── the_method_cannot_change_while_there_is_stock ──
@@ -211,7 +215,7 @@ async fn scenario() {
     let last = s.t.find("StandardCostUpdate", json!({"docstatus": 1})).await;
     let cancelled = s.t.k.cancel(&s.t.ctx, "StandardCostUpdate", uid(&last[0]), None).await;
     assert!(cancelled.is_err_and(|e| format!("{e:?}").contains("new update")), "not cancelled");
-    assert_eq!(s.stock(a, stores).await, (n("13"), n("169")));
+    assert_eq!(s.stock(a, stores).await, (n("12"), n("156")));
 
     // ── negative_stock_is_valued_at_standard ──
     s.t.k.update(&s.t.ctx, "Company", cid, obj(json!({"allow_negative_stock": true})), None).await.expect("negative stock allowed");

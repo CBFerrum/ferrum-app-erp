@@ -76,7 +76,7 @@ async fn scenario() {
     assert!(twice.is_err_and(|e| e.contains("already")), "an obligation is satisfied once");
     let ran = t.action("RevenueContract", rc, "recognise", json!({})).await.expect("recognised");
     assert_eq!(dec(&ran["recognised"]), Decimal::ZERO, "nothing more through yesterday: {ran}");
-    assert_eq!(gl(&t, &sales).await - income, n("800") + support);
+    assert_eq!(income - gl(&t, &sales).await, n("800") + support, "income is a credit");
     check(&t, &liability, &asset, "licence and support recognised").await;
 
     // ── recognition_runs_once: two runs through the same day post one entry ──

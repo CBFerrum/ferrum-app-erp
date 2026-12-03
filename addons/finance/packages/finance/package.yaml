@@ -61,7 +61,7 @@ overlays:
     ops:
       - {op: add_field, column: true, field: {name: fin_revenue_contract, type: link, to: RevenueContract, link_filters: {company: {from: parent.company}, customer: {from: parent.customer}, status: Active}, label: Revenue Contract,
           description: "This line bills the contract: it books to the contract's liability, and revenue is recognised as the contract's obligations are satisfied"}}
-      - {op: add_field, field: {name: fin_own_income_account, type: link, to: Account, hidden: true, read_only: true, no_copy: true, label: Own Income Account}}
+      - {op: add_field, field: {name: fin_own_income_account, type: link, to: Account, link_filters: {company: {from: parent.company}}, hidden: true, read_only: true, no_copy: true, label: Own Income Account}}
   - entity: Company
     ops:
       - {op: add_action, action: {name: fin_recognise_contracts, label: Recognise Contract Revenue, permission: write,

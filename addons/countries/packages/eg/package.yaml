@@ -36,10 +36,10 @@ seed:
           - {code: "ZR", label: "Zero-rated sales", kind: Sum, measure: Base, direction: Output, category: "Zero Rated"}
           - {code: "EXP", label: "Exports", kind: Sum, measure: Base, direction: Output, category: "Export"}
           - {code: "EXM", label: "Exempt sales", kind: Sum, measure: Base, direction: Output, category: "Exempt"}
-          - {code: "OUT_TAX", label: "Output tax at the standard rate", kind: Sum, measure: Tax, direction: Output, category: "Standard"}
+          - {code: "OUT_TAX", label: "Output tax", kind: Sum, measure: Tax, direction: Output}
           - {code: "IN_BASE", label: "Standard-rated purchases", kind: Sum, measure: Base, direction: Input, category: "Standard", reverse_charge: "No"}
           - {code: "RC", label: "Services from abroad, reverse-charged", kind: Sum, measure: Base, direction: Input, reverse_charge: "Yes"}
-          - {code: "IN_TAX", label: "Input tax on standard-rated purchases", kind: Sum, measure: Tax, direction: Input, category: "Standard", reverse_charge: "No"}
+          - {code: "IN_TAX", label: "Input tax", kind: Sum, measure: Tax, direction: Input, reverse_charge: "No"}
           - {code: "RC_TAX", label: "Tax on services from abroad", kind: Sum, measure: Tax, direction: Input, reverse_charge: "Yes"}
           - {code: "OUTPUT", label: "Output tax (with the reverse charge)", kind: Formula, formula: "OUT_TAX + RC_TAX"}
           - {code: "INPUT", label: "Input tax (with the reverse charge)", kind: Formula, formula: "IN_TAX + RC_TAX"}
