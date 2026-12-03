@@ -9,6 +9,7 @@
 //! (invoices, orders, payments, journals, any submitted document for budgets) do nothing for
 //! tenants that did not install this package.
 
+mod access;
 mod advances;
 mod allocation;
 mod bank;
@@ -131,6 +132,7 @@ pub fn register(h: &mut HookRegistry) {
         .register("Dunning", Arc::new(dunning::DunningHook))
         .register("SubscriptionPlan", Arc::new(subscription::PlanHook))
         .register("Subscription", Arc::new(subscription::SubscriptionHook))
+        .register("SubscriptionAccess", Arc::new(access::AccessHook))
         .register("RevenueContract", Arc::new(revenue::ContractHook))
         .register("SalesInvoice", Arc::new(revenue::InvoiceHook))
         .register("Company", Arc::new(revenue::CompanyRun));

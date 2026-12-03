@@ -1178,6 +1178,9 @@ pub async fn upkeep(k: &Kernel, ctx: &Ctx) -> Result<()> {
                 }
             }
         }
+        if let Err(e) = ending_notices(k, ctx).await {
+            tracing::warn!(tenant = %ctx.tenant, "subscription ending notices failed: {e}");
+        }
         let mut tx = k.db.tenant_tx(ctx.tenant).await?;
         let live: Vec<Uuid> = sqlx::query_scalar("select id from e_subscription where tenant_id = $1 and status not in ('Cancelled', 'Completed')")
             .bind(ctx.tenant)
@@ -1192,6 +1195,50 @@ pub async fn upkeep(k: &Kernel, ctx: &Ctx) -> Result<()> {
                     tx.rollback().await?;
                     tracing::warn!(tenant = %ctx.tenant, subscription = %sid, "subscription status refresh failed: {e}");
                 }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Once for each end date, its Renewal Notice days before it: `finance.subscription_ending`, raised under the
+/// subscription's row lock in the transaction that records `ending_notified_for` (a compare and set: a second run, or
+/// a second replica, finds the date already told; a moved end date is told again).
+async fn ending_notices(k: &Kernel, ctx: &Ctx) -> Result<()> {
+    let today = ctx.today();
+    let mut tx = k.db.tenant_tx(ctx.tenant).await?;
+    let ending: Vec<Uuid> = sqlx::query_scalar(
+        "select id from e_subscription where tenant_id = $1 and end_date is not null and status not in ('Cancelled', 'Completed') \
+         and coalesce(renewal_notice_days, 0) > 0 and end_date - renewal_notice_days <= $2 and ending_notified_for is distinct from end_date order by end_date, id",
+    )
+    .bind(ctx.tenant)
+    .bind(today)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    for sid in ending {
+        let mut tx = k.db.tenant_tx(ctx.tenant).await?;
+        let run = async {
+            let doc = k.get_tx(&sys(ctx), &mut tx, "Subscription", sid, true).await?;
+            let Some(end) = opt_date(&doc, "end_date") else { return Ok(()) };
+            let days = crate::common::int(&doc, "renewal_notice_days");
+            if days <= 0 || opt_date(&doc, "ending_notified_for") == Some(end) || end - Duration::days(days) > today {
+                return Ok(());
+            }
+            let s = load(k, ctx, &mut tx, &doc).await?;
+            let payload = json!({"subscription": sid, "number": s.number, "customer": s.customer, "company": s.company, "end_date": end.to_string(),
+                                 "currency": s.currency, "mrr": monthly(&s.plans).normalize().to_string()});
+            ferrum_kernel::outbox::enqueue(&mut tx, ctx.tenant, "finance.subscription_ending", Some("Subscription"), Some(sid), payload).await?;
+            let mut v = Doc::new();
+            v.insert("ending_notified_for".into(), json!(end.to_string()));
+            k.set_values_tx(&sys(ctx), &mut tx, "Subscription", sid, v).await
+        }
+        .await;
+        match run {
+            Ok(()) => tx.commit().await?,
+            Err(e) => {
+                tx.rollback().await?;
+                tracing::warn!(tenant = %ctx.tenant, subscription = %sid, "subscription ending notice failed: {e}");
             }
         }
     }

@@ -1,5 +1,5 @@
 package: finance
-version: 0.2.0
+version: 0.3.0
 label: Finance
 description: Budgets with commitment control, bank accounts, statement import and reconciliation, payment allocation, exchange revaluation, period closing, payment terms and schedules, dunning, subscriptions and advance allocation.
 depends: [accounting, selling, buying]
@@ -14,7 +14,7 @@ modules:
     # report:bank_reconciliation is not a report of the server's: the ERP interface answers that address
     # with the reconciliation workbench, so it shows in the sidebar beside the bank's records.
     items: [report:finance_overview, Budget, MonthlyDistribution, BankAccount, BankTransaction, BankFeedLine, StatementFormat, BankRule, PaymentRun, report:bank_reconciliation, PaymentAllocation, ExchangeRevaluation, PeriodClosingVoucher, PaymentTermsTemplate,
-            DunningType, Dunning, SubscriptionPlan, Subscription, RevenueContract, report:budget_variance, report:bank_reconciliation_statement, report:cash_flow_forecast,
+            DunningType, Dunning, SubscriptionPlan, SubscriptionAccess, Subscription, RevenueContract, report:budget_variance, report:bank_reconciliation_statement, report:cash_flow_forecast,
             report:receivables_by_due_date, report:dunning_summary, report:subscription_metrics]
 
 roles:
@@ -36,6 +36,7 @@ roles:
       - {entity: Dunning, read: true, write: true, create: true, delete: true, submit: true, cancel: true, export: true}
       - {entity: SubscriptionPlan, read: true, write: true, create: true, delete: true}
       - {entity: Subscription, read: true, write: true, create: true, delete: true, export: true}
+      - {entity: SubscriptionAccess, read: true, write: true, create: true, delete: true}
       - {entity: RevenueContract, read: true, write: true, create: true, delete: true, submit: true, cancel: true, export: true}
   - name: Accounts User
     permissions:
@@ -55,6 +56,7 @@ roles:
       - {entity: Dunning, read: true, write: true, create: true, delete: true}
       - {entity: SubscriptionPlan, read: true}
       - {entity: Subscription, read: true, write: true, create: true}
+      - {entity: SubscriptionAccess, read: true}
       - {entity: RevenueContract, read: true, write: true, create: true}
 
 overlays:
@@ -138,6 +140,15 @@ overlays:
 personal_data:
   - {entity: PaymentRun, match: lines.supplier_email, erase: [lines.supplier_name, lines.iban, lines.bic, lines.supplier_email]}
   - {entity: Subscription, match: billing_email, erase: [billing_email, cancellation_reason]}
+
+events:
+  - name: subscription_ending
+    label: Subscription ending
+    entity: Subscription
+    description: "Raised once for each end date, the subscription's Renewal Notice days before it, for renewals"
+    payload: {type: object, required: [subscription, customer, end_date],
+              properties: {subscription: {type: string, format: uuid}, number: {type: string}, customer: {type: string, format: uuid}, company: {type: string, format: uuid},
+                           end_date: {type: string, format: date}, currency: {type: string, format: uuid}, mrr: {type: string}}}
 
 messages:
   - key: finance.remittance_advice

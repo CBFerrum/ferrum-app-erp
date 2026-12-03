@@ -1,0 +1,34 @@
+- name: SubscriptionPlanAccess
+  label: Access a Plan Gives
+  kind: child
+  fields:
+    - {name: access, type: link, to: SubscriptionAccess, required: true, in_list: true}
+
+- name: SubscriptionAccess
+  label: Subscription Access
+  module: finance
+  kind: master
+  title_field: access_name
+  description: "What holding a plan gives - a membership, courses, broadcasts, services - which other apps ask about before they let someone in"
+  agent: {money: false, decides: false, sends: false}
+  fields:
+    - {name: access_name, type: data, required: true, unique: true, in_list: true}
+    - {name: description, type: text}
+  actions:
+    - name: holds
+      label: Who Holds It
+      permission: read
+      read_only: true
+      hidden: true
+      params:
+        - {name: customer, type: link, to: Customer, label: Customer, description: "Whose; when empty, the customers of the person asking, by the address they signed in with. An app names the customer"}
+      contract:
+        effect: query
+        returns:
+          type: object
+          properties:
+            holds: {type: boolean}
+            seats: {type: integer}
+            subscriptions: {type: array, items: {type: string, format: uuid}}
+        completion: "Whether the customer holds this access today: one of their subscriptions that is trialling, active or past due, and not paused, cancelled or ended, has a plan that gives it; seats add up those plans' quantities"
+  list: {columns: [access_name], sort: access_name asc}

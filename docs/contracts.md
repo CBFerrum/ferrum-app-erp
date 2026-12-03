@@ -102,6 +102,21 @@ another app's operations*). Each is an action on the company (`id` is the compan
 * `customer_for` takes the oldest enabled customer with the email (or phone), else makes an Individual one, under
   a lock on the address; `customers_of` reads. A person asking directly needs Customer create (read).
 
+## Subscriptions (Finance add-on)
+
+| Operation | Input (`params`) | Answer |
+|---|---|---|
+| `finance.subscription_access.holds` (finance ^0.3; query; record: the SubscriptionAccess id) | `customer?` | `{holds: bool, seats: <integer>, subscriptions: [uuid]}`: whether the customer holds the access today (a subscription trialling, active or past due, started, not paused, not past its cancellation or end date, whose plans give it); seats add up those plans' quantities |
+
+* Asked for a person about themselves (`Kernel::invoke` as that person): `customer` must be one of theirs
+  (`customers_of` their sign-in address), else `not_found`; none named, their own customers.
+* Asked by an app for a named customer: `call_tx` (a granted use's query names the app, `ctx.app`) or an elevated
+  context (`ferrum_domain::util::elevated`); an app names the customer ("name the customer" otherwise).
+* The workspace's people need read on SubscriptionAccess and on Subscription.
+* `finance.subscription.create | update | generate_invoices | change_plans | cancel_subscription | keep_subscription |
+  pause | resume` (finance ^0.3): design/S3-subscriptions.md 2.3; event `finance.subscription_ending` once per end
+  date, its Renewal Notice days before it.
+
 ## Through the engine
 
 Apps that post their own documents' effects (Point of Sale's sales, Commerce's orders, Assets'
