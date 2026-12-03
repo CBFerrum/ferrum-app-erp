@@ -10,6 +10,7 @@ use common::*;
 use ferrum_kernel::Error;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 #[test]
 fn revenue_contracts() {
@@ -139,6 +140,7 @@ async fn scenario() {
     let tried = t.k.run_action(&clerk, "RevenueContract", rc, "recognise", json!({})).await;
     assert!(matches!(tried, Err(Error::Forbidden(_))), "{tried:?}");
 
+    let year_of = |price: &str| json!([{"obligation": "Service", "standalone_price": price, "method": "Over Time", "start_date": start.to_string(), "end_date": end.to_string(), "income_account": sales}]);
     // ── upkeep_recognises_through_last_month_end_once ──
     let later = json!([{"obligation": "Hosting", "standalone_price": "300", "method": "Over Time", "start_date": start.to_string(), "end_date": end.to_string(), "income_account": sales}]);
     let hosted = uid(&t.post("RevenueContract", contract("300", later)).await);
@@ -152,6 +154,31 @@ async fn scenario() {
     assert_eq!(t.sql::<(Decimal,)>(entries, hosted).await[0].0, once, "once");
     check(&t, &liability, &asset, "upkeep").await;
     let _ = inv;
+
+    // ── the_upkeep_and_a_company_run_recognise_once: the upkeep takes no lock of the company's run, so only the
+    // contract's own row lock keeps the two from both posting what is due ──
+    let racer = uid(&t.post("RevenueContract", contract("365", year_of("365"))).await);
+    {
+        let mut tx = t.k.db.tenant_tx(t.ctx.tenant).await.unwrap();
+        sqlx::query("delete from fin_daily_run where task = 'revenue_contracts'").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    let mut held = t.k.db.tenant_tx(t.ctx.tenant).await.unwrap();
+    let cid: Uuid = t.company.parse().unwrap();
+    t.k.run_action_tx(&t.ctx, &mut held, "Company", cid, "fin_recognise_contracts", &json!({"through": month_end.to_string()}))
+        .await
+        .expect("the company's run");
+    let upkeep = {
+        let (k, tenant) = (t.k.clone(), t.ctx.tenant);
+        tokio::spawn(async move { ferrum_finance::maintenance(&k, tenant).await })
+    };
+    assert!(holds_up(&t.k, &mut held, &upkeep).await, "the upkeep waits on the contract");
+    held.commit().await.unwrap();
+    upkeep.await.unwrap().expect("upkeep");
+    let r = t.get("RevenueContract", racer).await;
+    assert_eq!(dec(&r["recognised_amount"]), ferrum_app_erp::deferred::earned(n("365"), start, end, month_end, 2), "{r:?}");
+    assert_eq!(t.sql::<(Decimal,)>(entries, racer).await[0].0, n("1"), "one recognition entry");
+    check(&t, &liability, &asset, "upkeep and a company run").await;
 
     // ── erp-16: progress_is_recognised_and_lowering_it_takes_revenue_back ──
     let by_progress = json!([{"obligation": "Build", "standalone_price": "400", "method": "By Progress", "income_account": sales}]);
