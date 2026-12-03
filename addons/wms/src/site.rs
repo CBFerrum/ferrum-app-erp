@@ -186,7 +186,11 @@ impl Site for WmsSite {
 /// the path names one), under the request's `Idempotency-Key`, or a key made for the request when it sends none. A refusal the operation recorded
 /// (`refused`: a wrong scan, kept on the task) is given as one, after it committed.
 async fn op(k: &Kernel, ctx: &Ctx, req: &SiteRequest, capability: &str, id: Option<&str>) -> Result<Value> {
-    let params: Value = if req.body.iter().all(u8::is_ascii_whitespace) { json!({}) } else { body(req)? };
+    // An empty body or `null` is no parameters (the gate takes an object).
+    let params: Value = match if req.body.iter().all(u8::is_ascii_whitespace) { Value::Null } else { body(req)? } {
+        Value::Null => json!({}),
+        p => p,
+    };
     let mut input = json!({"params": params});
     if let Some(id) = id {
         input["id"] = json!(uuid(id)?);

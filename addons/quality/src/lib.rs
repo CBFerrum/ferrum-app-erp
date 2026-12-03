@@ -221,6 +221,7 @@ impl Site for QualitySite {
         } else {
             serde_json::from_slice::<Value>(&req.body).map_err(|e| Error::invalid(e.to_string()))?
         };
+        let params = if params.is_null() { json!({}) } else { params };
         let inv = ferrum_kernel::capability::Invocation::new(capability, json!({"id": id, "params": params})).key(ferrum_app_erp::offered::request_key(&req)?);
         k.invoke(&ctx, inv).await?;
         Ok(SiteResponse::json(200, &json!({"done": true})))
