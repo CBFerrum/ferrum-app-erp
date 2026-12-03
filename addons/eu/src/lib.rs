@@ -21,6 +21,9 @@ include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 /// The EU's `app.yaml`.
 pub const MANIFEST: &str = include_str!("../app.yaml");
 
+/// Further manifests the server lists beside this app's (none).
+pub const EXTRA_MANIFESTS: &[(&str, &str)] = &[];
+
 /// The EU's package (`eu`): what switches its rules on in a workspace.
 pub const PACKAGE: &str = "eu";
 

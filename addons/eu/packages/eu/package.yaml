@@ -1,5 +1,5 @@
 package: eu
-version: 0.1.1
+version: 0.1.2
 label: European Union
 description: EU VAT for ERP. VAT numbers checked in VIES, supplies within the EU (reverse charge, intra-Community, the One-Stop Shop), exports, the member states' rates from the Commission's TEDB, EN 16931 (Peppol BIS Billing 3.0) e-invoices, the EC sales list and the OSS return.
 depends: [selling, buying]

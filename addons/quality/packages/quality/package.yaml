@@ -1,5 +1,5 @@
 package: quality
-version: 0.1.1
+version: 0.1.2
 label: Quality
 description: Holds, nonconformance and corrective action
 depends: [inventory, stock_ops]

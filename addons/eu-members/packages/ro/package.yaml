@@ -1,5 +1,5 @@
 package: ro
-version: 0.1.1
+version: 0.1.2
 label: Romania
 description: "Romania for ERP, on the EU's VAT. Every invoice goes to ANAF's e-Factura as a CIUS-RO UBL invoice: written from the invoice with ISO 3166-2:RO counties and Bucharest's sectors, checked against CIUS-RO's rules, queued for the company's ANAF connection and ANAF's answer recorded; CIFs checked; the small business exemption (article 310) and the domestic reverse charge (article 331)."
 depends: [eu]

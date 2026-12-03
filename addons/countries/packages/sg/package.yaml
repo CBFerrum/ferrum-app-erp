@@ -1,5 +1,5 @@
 package: sg
-version: 0.1.1
+version: 0.1.2
 label: "Singapore"
 description: "Singapore GST for ERP. Standard-rated (9%), zero-rated (exports, international services) and exempt supplies, the reverse charge on imported services for RC Businesses, and the GST F5 return."
 depends: [selling, buying]

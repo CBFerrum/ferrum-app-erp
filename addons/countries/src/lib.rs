@@ -57,6 +57,8 @@ macro_rules! app {
         pub const MANIFEST: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/apps/", $code, ".yaml"));
         /// The app's package.
         pub const PACKAGE: &str = $code;
+        /// Further manifests the server lists beside this app's (none).
+        pub const EXTRA_MANIFESTS: &[(&str, &str)] = &[];
 
         pub fn packages() -> std::result::Result<Vec<ferrum_meta::Package>, ferrum_meta::MetaError> {
             crate::packages_of(PACKAGE)
@@ -82,6 +84,23 @@ macro_rules! app {
     };
 }
 pub(crate) use app;
+
+/// The countries of this crate the server does not name one by one (erp-6, erp-7, erp-8, kept as data): their
+/// manifests, for the server's `manifests` item (each listed with the empty name: an app of its own).
+pub const EXTRA_MANIFESTS: &[(&str, &str)] = &[
+    ("", r#ar::MANIFEST),
+    ("", r#ch::MANIFEST),
+    ("", r#cl::MANIFEST),
+    ("", r#co::MANIFEST),
+    ("", r#eg::MANIFEST),
+    ("", r#il::MANIFEST),
+    ("", r#ke::MANIFEST),
+    ("", r#kr::MANIFEST),
+    ("", r#ng::MANIFEST),
+    ("", r#pe::MANIFEST),
+    ("", r#tr::MANIFEST),
+    ("", r#za::MANIFEST),
+];
 
 /// The countries' rules and returns, for tests and tools.
 pub fn all() -> Vec<(&'static str, &'static engine::Country)> {

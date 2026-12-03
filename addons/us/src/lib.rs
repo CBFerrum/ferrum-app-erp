@@ -20,6 +20,9 @@ include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 /// The US's `app.yaml`.
 pub const MANIFEST: &str = include_str!("../app.yaml");
 
+/// Further manifests the server lists beside this app's (none).
+pub const EXTRA_MANIFESTS: &[(&str, &str)] = &[];
+
 /// The US's package (`us`).
 pub const PACKAGE: &str = "us";
 

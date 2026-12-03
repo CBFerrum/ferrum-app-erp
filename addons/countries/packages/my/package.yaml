@@ -1,5 +1,5 @@
 package: my
-version: 0.1.1
+version: 0.1.2
 label: "Malaysia"
 description: "Malaysia's sales and service tax for ERP. Sales tax on taxable goods (10%, 5%), service tax on taxable services (8%, or 6% for food and beverage, telecommunications, parking, logistics, construction, healthcare and education), service tax on imported taxable services, and the SST-02 figures."
 depends: [selling, buying]

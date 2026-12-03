@@ -1,5 +1,5 @@
 package: manufacturing
-version: 0.1.1
+version: 0.1.2
 label: Manufacturing
 description: Multi-level bills of materials with revisions, work orders with actual costing, and an MRP run that proposes purchases and production.
 depends: [inventory, accounting, buying, selling]

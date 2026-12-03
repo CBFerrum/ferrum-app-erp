@@ -1,5 +1,5 @@
 package: gb
-version: 0.1.1
+version: 0.1.2
 label: United Kingdom
 description: UK VAT for ERP. Standard, reduced, zero-rated and exempt supplies, the construction industry's reverse charge, and VAT returns worked out from the books and filed through HMRC's Making Tax Digital API.
 depends: [selling, buying]

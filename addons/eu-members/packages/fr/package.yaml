@@ -1,5 +1,5 @@
 package: fr
-version: 0.1.0
+version: 0.1.1
 label: France
 description: "France for ERP, on the EU's VAT. Invoices between French businesses go to the company's plateforme agréée as EN 16931 e-invoices with both SIRENs, the PA's statuses recorded; the e-reporting report sums the other sales; invoices carry the category of the operation, the option for VAT on debits, and between businesses the late-payment penalties and the €40 indemnity; SIREN, SIRET and French VAT numbers checked; the franchise en base (293 B) and the construction reverse charge (283-2 nonies)."
 depends: [eu]

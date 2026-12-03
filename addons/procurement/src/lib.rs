@@ -36,6 +36,9 @@ include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 /// This app's manifest (`app.yaml`).
 pub const MANIFEST: &str = include_str!("../app.yaml");
 
+/// Further manifests the server lists beside this app's (none).
+pub const EXTRA_MANIFESTS: &[(&str, &str)] = &[];
+
 /// The package name, as tenants install it.
 pub(crate) const PACKAGE: &str = "procurement";
 

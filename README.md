@@ -860,6 +860,8 @@ leaders a mid-sized company usually looks at, and the best-known open-source opt
 | Deferred revenue and expense | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Revenue recognition by performance obligation (IFRS 15) | 🟡 ³ | ✅ | ✅ | 🟡 | ❌ | ❌ |
 | Subscriptions billed by period, with MRR | ✅ | 🟡 | ✅ | 🟡 | ✅ | ✅ |
+| Subscription trials, pauses, changes from the next period and a customer's own portal | ✅ | 🟡 | ✅ | 🟡 | ✅ | 🟡 |
+| Renewals taken from a saved payment method, with retries | 🟡 ¹² | 🟡 | ✅ | 🟡 | ✅ | 🟡 |
 | Budgets checked against actuals and commitments | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Financial report designer | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 |
 | Fixed assets and depreciation | ✅ ⁴ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -867,6 +869,7 @@ leaders a mid-sized company usually looks at, and the best-known open-source opt
 | Credit limits with hold and release | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Promotions, coupons and buy-X-get-Y shared with the till | ✅ | 🟡 | ✅ | 🟡 | ✅ | ✅ |
 | Gift cards and store credit | ✅ | 🟡 | ✅ | 🟡 | ✅ | 🟡 |
+| A customer's own credit or session pack pays their invoice without a code | ✅ | ❌ | 🟡 | ❌ | 🟡 | ❌ |
 | Purchase approvals by amount | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Requests for quotation and supplier scorecards | ✅ | ✅ | 🟡 | 🟡 | 🟡 | ✅ |
 | Blanket orders and purchase agreements | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -896,7 +899,7 @@ makes ERP's sales orders. ⁶ FIFO and moving average; no standard cost. ⁷ You
 ships built in. ⁸ Customers see their invoices; suppliers see requests for
 quotation, orders and bills. ⁹ Four statutory charts (France, Spain, Portugal, Romania), not yet reviewed by an
 accountant; other countries use the standard chart. For the leaders, 🟡 means partly, or through another edition, module or partner
-app. ¹⁰ Monthly, by three classical methods (moving average, exponential smoothing, seasonal index). ¹¹ Intrastat figures as a report (European Union add-on); SAF-T, JPK, FEC, DATEV and national Intrastat files are not built.</sub>
+app. ¹⁰ Monthly, by three classical methods (moving average, exponential smoothing, seasonal index). ¹¹ Intrastat figures as a report (European Union add-on); SAF-T, JPK, FEC, DATEV and national Intrastat files are not built. ¹² Automatic Payments (Finance with Payments), proven against the stand-in engine of Finance's tests; not yet against a real payment provider.</sub>
 
 ### 🏆 Where Ferrum ERP stands out
 

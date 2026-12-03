@@ -1,5 +1,5 @@
 package: buying
-version: 0.1.3
+version: 0.1.4
 label: Buying
 description: Purchase orders, receipts and supplier invoices with three-way matching against orders and receipts.
 depends: [accounting, inventory]

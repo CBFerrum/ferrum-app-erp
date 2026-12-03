@@ -1,6 +1,6 @@
 id: stock-ops
 name: Stock Operations
-version: 0.3.4
+version: 0.3.5
 publisher: cbferrum
 summary: Stock reconciliation, landed costs, pick lists, packing, quality inspection, item variants and product bundles
 description: README.md

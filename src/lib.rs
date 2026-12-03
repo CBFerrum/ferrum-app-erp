@@ -69,6 +69,9 @@ include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 /// ERP's `app.yaml`.
 pub const MANIFEST: &str = include_str!("../app.yaml");
 
+/// Further manifests the server lists beside this app's (none).
+pub const EXTRA_MANIFESTS: &[(&str, &str)] = &[];
+
 /// ERP's metadata packages, embedded at build time.
 pub fn packages() -> std::result::Result<Vec<ferrum_meta::Package>, ferrum_meta::MetaError> {
     ferrum_meta::catalog::load_embedded(EMBEDDED)

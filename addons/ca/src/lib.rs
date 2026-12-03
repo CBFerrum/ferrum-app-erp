@@ -16,6 +16,9 @@ use std::sync::Arc;
 include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 
 pub const MANIFEST: &str = include_str!("../app.yaml");
+
+/// Further manifests the server lists beside this app's (none).
+pub const EXTRA_MANIFESTS: &[(&str, &str)] = &[];
 pub const PACKAGE: &str = "ca";
 
 pub fn packages() -> std::result::Result<Vec<ferrum_meta::Package>, ferrum_meta::MetaError> {

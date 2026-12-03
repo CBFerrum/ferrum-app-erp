@@ -35,6 +35,8 @@ macro_rules! app {
         pub const MANIFEST: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/apps/", $code, ".yaml"));
         /// The app's package.
         pub const PACKAGE: &str = $code;
+        /// Further manifests the server lists beside this app's (none).
+        pub const EXTRA_MANIFESTS: &[(&str, &str)] = &[];
 
         pub fn packages() -> std::result::Result<Vec<ferrum_meta::Package>, ferrum_meta::MetaError> {
             crate::packages_of(PACKAGE)

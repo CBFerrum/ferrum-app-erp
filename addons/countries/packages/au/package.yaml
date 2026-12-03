@@ -1,5 +1,5 @@
 package: au
-version: 0.1.1
+version: 0.1.2
 label: "Australia"
 description: "Australia's GST for ERP. 10% on taxable supplies, GST-free supplies (Zero Rated), input-taxed supplies (Exempt), the reverse charge, and the BAS's GST labels."
 depends: [selling, buying]

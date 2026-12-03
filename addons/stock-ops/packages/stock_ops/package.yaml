@@ -1,5 +1,5 @@
 package: stock_ops
-version: 0.1.1
+version: 0.1.2
 label: Stock Operations
 description: Stock reconciliation, landed costs, pick lists, packing, quality inspection, item variants and product bundles
 depends: [inventory, selling, buying, accounting]

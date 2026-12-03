@@ -1,5 +1,5 @@
 package: pl
-version: 0.1.0
+version: 0.1.1
 label: Poland
 description: "Poland for ERP, on the EU's VAT. Invoices are FA(3) structured invoices issued in KSeF: written from the invoice with the Polish rate codes and amounts by rate, checked, queued for the company's KSeF channel and their KSeF numbers recorded; corrections cite the corrected invoice; NIPs are checked; the small business exemption (article 113) and the domestic reverse charge."
 depends: [eu]

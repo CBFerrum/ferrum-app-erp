@@ -161,6 +161,9 @@ pub fn register(h: &mut HookRegistry) {
 /// `finance_payments`, its code this crate's. It ships with Finance.
 pub const CONNECTOR_MANIFEST: &str = include_str!("../connectors/payments/app.yaml");
 
+/// Further manifests the server lists beside Finance's: the connector with Payments.
+pub const EXTRA_MANIFESTS: &[(&str, &str)] = &[("payments", CONNECTOR_MANIFEST)];
+
 /// This app's reports.
 pub fn reports() -> Vec<Arc<dyn ReportSource>> {
     vec![Arc::new(reports::FinanceReports)]

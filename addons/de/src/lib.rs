@@ -31,6 +31,9 @@ include!(concat!(env!("OUT_DIR"), "/packages.rs"));
 /// Germany's `app.yaml`.
 pub const MANIFEST: &str = include_str!("../app.yaml");
 
+/// Further manifests the server lists beside this app's (none).
+pub const EXTRA_MANIFESTS: &[(&str, &str)] = &[];
+
 /// Germany's package (`de`): what switches its rules on in a workspace.
 pub const PACKAGE: &str = "de";
 

@@ -35,3 +35,10 @@ company may tell customers a number of days before each charge (Notice Before a 
 An administrator grants Finance (`app: finance`) "Charge Saved Methods" on each payment account, with `up_to` and
 `per_day`, at a screen in Payments; without it every try fails with Payments' words. A Collection holds no personal
 field: a customer link, amounts, and the reasons Payments gives.
+
+## Subscriptions in 0.15.0
+
+Plans may give a trial, a set-up fee, a most quantity, and what holding them gives (Subscription Access, which other
+apps ask about with `finance.subscription_access.holds`). A subscription may be paid until a day elsewhere, carry
+agreed prices, change plans now or from the next period, pause and resume, and keep a cancellation at the period end.
+Customers see and change their own on the portal ("Your subscriptions"), within the plans offered to them.

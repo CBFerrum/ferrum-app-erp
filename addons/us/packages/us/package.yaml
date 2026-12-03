@@ -1,5 +1,5 @@
 package: us
-version: 0.1.0
+version: 0.1.1
 label: United States
 description: US sales and use tax for ERP. Sales are taxed where the goods go (within an origin-based state, where they ship from) at the ZIP code's combined rate from the state's rate table, in the states where the company is registered; exemption certificates, marketplace facilitators and products' taxability by state; use tax accrued on purchases; sales reported to Avalara AvaTax; the sales tax, economic nexus and Form 1099 reports.
 depends: [selling, buying]

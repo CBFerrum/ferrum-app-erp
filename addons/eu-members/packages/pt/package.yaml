@@ -1,5 +1,5 @@
 package: pt
-version: 0.1.0
+version: 0.1.1
 label: Portugal
 description: "Portugal for ERP, on the EU's VAT. Invoices from certified software: each takes the next number of its series communicated to the AT and its ATCUD, is signed (RSA, SHA-1) in a hash chain with the series' previous document, and carries its four hash characters, the certificate's mention and the QR code's message; NIFs checked; the small business exemption (article 53) and the construction reverse charge."
 depends: [eu]

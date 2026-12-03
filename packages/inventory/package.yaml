@@ -1,5 +1,5 @@
 package: inventory
-version: 0.1.3
+version: 0.1.4
 label: Inventory
 description: Append-only stock ledger with moving-average, FIFO or standard-cost valuation. Backdated entries post forward; nothing is ever reposted.
 depends: [accounting]

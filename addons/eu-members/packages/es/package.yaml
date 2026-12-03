@@ -1,5 +1,5 @@
 package: es
-version: 0.1.0
+version: 0.1.1
 label: Spain
 description: "Spain for ERP, on the EU's VAT. Every submitted invoice gets its VERI*FACTU invoicing record, its fingerprint chained to the company's previous record as AEAT computes it, and the QR code's address for AEAT's verification; cancelling adds a cancellation record; records go to AEAT when the company sends them (VERI*FACTU). Retailers under the recargo de equivalencia pay its surcharge; the Canary Islands, Ceuta and Melilla are outside the VAT area."
 depends: [eu]

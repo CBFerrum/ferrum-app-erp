@@ -1,5 +1,5 @@
 package: jp
-version: 0.1.1
+version: 0.1.2
 label: "Japan"
 description: "Japan's consumption tax for ERP. 10% and the reduced 8% (food, newspapers), each worked out once per invoice, the qualified invoice issuer's registration number, export and non-taxable sales, the reverse charge, and the return's figures."
 depends: [selling, buying]

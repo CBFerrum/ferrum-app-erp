@@ -1,5 +1,27 @@
 # Changelog
 
+## ERP 0.44.0: the ledger for other apps, subscriptions' life, stored value held, Automatic Payments (Finance 0.15.0)
+
+- The ledger through the gate (accounting 0.4.4): `post_entry` takes a Finance Book's own entry (no party line) and
+  `merge` (up to 20000 lines of up to 9 decimals, merged and rounded as the engine does, then balanced); lines may name
+  their item; `reverse_entries` with `as_original` dates each reversal like its entry (today where that period is
+  closed) and answers its date; new `allocate` and `unallocate` settle an open item for an app's record and undo it,
+  under the item's row lock. Assets, the till and payroll post through these instead of ERP's crate.
+- A query an app asks through its granted use is answered for the app (stock for a technician's job).
+- Subscriptions (Finance package 0.3.x): trials from the plan, days paid elsewhere, set-up fees, agreed prices, a most
+  quantity, changes now or from the next period (a plan picker), pause and resume (scheduled too), keep a cancellation
+  at the period end, credit notes carried to the next invoice, the customer's own rules (offered plans, five changes a
+  day, cancel at the period end); what a plan gives (Subscription Access) and `holds` for other apps; the event
+  `finance.subscription_ending` once per end date; "Your subscriptions" on the portal.
+- Stored value a customer holds pays their invoice and takes a credit note back without a code (`redeem_held`,
+  `refund_held`), and an invoice lists what can pay it (selling 0.2.5); Refund onto an account of units takes units.
+- Automatic Payments (connector `finance-payments` 0.1.0 with Payments): renewals and installments taken from the
+  customer's default saved method on their days, retried on the company's days and given up cleanly, a notice before a
+  charge, Pay Now and Update Payment Method on the portal. An administrator grants Finance "Charge Saved Methods".
+- Reports never group, filter or show by a field the reader cannot read; tracking a shipment and three "make" buttons
+  need the right to change the record; the last visible actions have contracts; every operation says what an agent's
+  call of it is; a Finance dashboard ships with the app and a report layout previews while it is designed.
+
 ## ERP 0.43.0: standard cost, revenue contracts (Finance 0.12.0), eleven countries as data
 
 - Standard cost (inventory 0.1.3, accounting 0.4.3): an item valued at Standard Cost keeps its stock at quantity times

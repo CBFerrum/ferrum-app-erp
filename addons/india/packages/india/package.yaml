@@ -1,5 +1,5 @@
 package: india
-version: 0.1.1
+version: 0.1.2
 label: India Compliance
 description: GSTIN validation (checksum), place of supply, automatic CGST+SGST vs IGST selection, HSN on lines, GST e-invoices (IRN, signed QR) and e-way bills.
 depends: [selling, buying]

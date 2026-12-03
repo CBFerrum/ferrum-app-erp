@@ -1,5 +1,5 @@
 package: it
-version: 0.1.0
+version: 0.1.1
 label: Italy
 description: "Italy for ERP, on the EU's VAT. Every invoice is a FatturaPA (FPR12) cleared through the Sistema di Interscambio: written from the invoice with the Natura of lines without VAT, checked against SDI's rules, queued for the company's SDI channel and its receipts recorded; the virtual stamp duty; the regime forfettario; the domestic reverse charge."
 depends: [eu]
