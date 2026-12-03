@@ -38,9 +38,9 @@ async fn scenario() {
     let handle: Arc<Mutex<Option<Vault>>> = Arc::default();
     let kept = handle.clone();
     let t = T::boot(url, move |packages, hooks| {
-        packages.extend(ferrum_finance::packages().expect("finance"));
+        packages.extend(ferrum_finance::packages_without_payments().expect("finance"));
         packages.extend(ferrum_meta::catalog::load_embedded(&[("gatekeeper", "package.yaml", CALLER)]).expect("the caller"));
-        ferrum_finance::register(hooks);
+        hooks.app("finance", &[], ferrum_finance::register);
         hooks.app("gatekeeper", &[], move |h| *kept.lock().unwrap() = Some(h.vault()));
         hooks.own("gatekeeper", &["gatekeeper".to_string()]);
     })

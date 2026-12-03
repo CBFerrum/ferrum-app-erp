@@ -218,7 +218,7 @@ async fn scenario() {
     ferrum_kernel::vault::open(&db, opener(&url), false).await.expect("the vault");
     let mut packages = ferrum_domain::packages().expect("platform packages");
     packages.extend(ferrum_app_erp::packages().expect("ERP's packages"));
-    packages.extend(ferrum_finance::packages().expect("finance packages"));
+    packages.extend(ferrum_finance::packages_without_payments().expect("finance packages"));
     let files = BTreeMap::from([("package.yaml".to_string(), MR_PACKAGE.to_string()), ("entities/mr.yaml".to_string(), MR_ENTITIES.to_string())]);
     packages.push(ferrum_meta::catalog::load_package_files(&files).expect("material request package"));
     let catalog = Catalog::from_packages(packages).expect("catalog");
@@ -230,7 +230,7 @@ async fn scenario() {
     for source in ferrum_app_erp::reports() {
         ferrum_domain::reports::add_source(source);
     }
-    ferrum_finance::register(&mut hooks);
+    hooks.app("finance", &[], ferrum_finance::register);
     for source in ferrum_finance::reports() {
         ferrum_domain::reports::add_source(source);
     }

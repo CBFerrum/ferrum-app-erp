@@ -1,0 +1,81 @@
+package: finance_payments
+version: 0.1.0
+label: Automatic Payments
+description: Subscription renewals and invoice installments taken from the customer's saved payment method on their due dates through Payments, retried on the company's schedule, the customer told at each failure; the subscription cancelled when the last try fails.
+depends: [finance, payments]
+field_prefix: fpay_
+uses:
+  - {capability: payments.payment_method.list, version: "^0.1.8"}
+  - {capability: payments.payment_method.charge, version: "^0.1.8"}
+  - {capability: payments.payment_method.create, version: "^0.1.8"}
+  - {capability: payments.payment_intent.void, version: "^0.1"}
+  - {capability: payments.payment_intent.read, version: "^0.1"}
+  - {capability: payments.payment_account.read, version: "^0.1"}
+modules:
+  - {name: finance_collections, label: Collections, icon: landmark, order: 26, items: [Collection]}
+roles:
+  - name: Accounts Manager
+    permissions:
+      - {entity: Collection, read: true, write: true, export: true}
+  - name: Accounts User
+    permissions:
+      - {entity: Collection, read: true, write: true}
+overlays:
+  - entity: Company
+    ops:
+      - {op: add_field, column: true, field: {name: fpay_retry_days, type: data, max_length: 60, default: "3 5 7", label: Payment Retries (Days After the First Failure),
+          description: "A refused saved method is tried again this many days after the first refusal; when the last try fails, the subscription is cancelled. Up to ten rising whole numbers, each at most 60"}}
+      - {op: add_field, column: true, after: fpay_retry_days, field: {name: fpay_payment_account, type: link, to: PaymentAccount, label: Saved Methods Of,
+          description: "The payment account whose saved methods the portal sets up (it must set methods up); the first such account of the company when empty"}}
+  - entity: Subscription
+    ops:
+      - op: add_action
+        action:
+          name: pay_now
+          label: Pay Now
+          permission: write
+          condition: "doc.status != 'Cancelled' && doc.status != 'Completed'"
+          contract:
+            agent: {money: false, destructive: false, decides: true}
+            effect: transactional_action
+            returns: {type: object, properties: {collections: {type: array, items: {type: object, properties: {collection: {type: string, format: uuid}, state: {type: string}}}}}}
+            completion: "What its submitted invoices still owe today is asked of Payments from the customer's saved method, committed with this receipt; the outcomes come later"
+messages:
+  - key: finance.payment_failed
+    label: A saved payment method was refused
+    entity: Collection
+    values: [amount, invoice, reason, next_try, link]
+    languages:
+      en:
+        email:
+          subject: "We could not take your payment of {{ values.amount }}"
+          body: "<p>We tried to take {{ values.amount }} for invoice {{ values.invoice }} from your saved payment method, and it was refused{% if values.reason %}: {{ values.reason }}{% endif %}.</p><p>We will try again on {{ values.next_try }}.{% if values.link %} To pay another way now, <a href=\"{{ values.link }}\">open your subscriptions</a>.{% endif %}</p>"
+        inapp: {title: "Payment of {{ values.amount }} refused", text: "Next try on {{ values.next_try }}"}
+  - key: finance.payment_needs_you
+    label: A payment waits for the customer to confirm it
+    entity: Collection
+    values: [amount, invoice, confirm_link, next_try]
+    languages:
+      en:
+        email:
+          subject: "Please confirm your payment of {{ values.amount }}"
+          body: "<p>Your bank asks you to confirm the payment of {{ values.amount }} for invoice {{ values.invoice }}: <a href=\"{{ values.confirm_link }}\">confirm it</a>.</p><p>Otherwise we will try again on {{ values.next_try }}.</p>"
+  - key: finance.payment_stopped
+    label: Payment tries ended
+    entity: Collection
+    values: [amount, invoice, tries, subscription, ended_on]
+    languages:
+      en:
+        email:
+          subject: "We could not take {{ values.amount }}"
+          body: "<p>We tried {{ values.tries }} times to take {{ values.amount }} for invoice {{ values.invoice }}.{% if values.subscription %} Your subscription {{ values.subscription }} ended on {{ values.ended_on }}.{% else %} The invoice is still open.{% endif %}</p>"
+  - key: finance.charge_ahead
+    label: A payment will be taken soon
+    entity: Collection
+    values: [amount, invoice, on, link]
+    languages:
+      en:
+        email:
+          subject: "We will take {{ values.amount }} on {{ values.on }}"
+          body: "<p>On {{ values.on }} we will take {{ values.amount }} for invoice {{ values.invoice }} from your saved payment method.{% if values.link %} To change how you pay, <a href=\"{{ values.link }}\">open your subscriptions</a>.{% endif %}</p>"
+        inapp: {title: "{{ values.amount }} will be taken on {{ values.on }}", text: "Invoice {{ values.invoice }}"}

@@ -1,0 +1,16 @@
+# Finance's connector with Payments: subscription renewals and invoice installments taken from the customer's saved
+# payment method on their due dates, retried on the company's schedule, the customer told. Offered where both are installed.
+id: finance-payments
+name: Automatic Payments
+version: 0.1.0
+publisher: cbferrum
+summary: Take subscription renewals and installments from customers' saved payment methods, with retries
+categories: [finance]
+license: AGPL-3.0-only
+homepage: https://github.com/CBFerrum/ferrum-app-erp
+support: https://github.com/CBFerrum/ferrum-app-erp/issues
+runtime: native
+platform: ">=0.4.0, <0.5"
+requires: {finance: ">=0.14", payments: ">=0.4"}
+packages: [finance_payments]
+uninstall: ask

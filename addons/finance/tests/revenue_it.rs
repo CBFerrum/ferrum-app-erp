@@ -36,8 +36,8 @@ async fn check(t: &T, liability: &str, asset: &str, step: &str) {
 async fn scenario() {
     let url = url("FERRUM_FINANCE_REVENUE_TEST_DATABASE_URL", "ferrum_finance_revenue_test");
     let t = T::boot(url, |packages, hooks| {
-        packages.extend(ferrum_finance::packages().expect("finance"));
-        ferrum_finance::register(hooks);
+        packages.extend(ferrum_finance::packages_without_payments().expect("finance"));
+        hooks.app("finance", &[], ferrum_finance::register);
     })
     .await;
     let c = t.company.clone();

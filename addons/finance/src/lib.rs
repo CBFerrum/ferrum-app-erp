@@ -15,8 +15,10 @@ mod allocation;
 mod bank;
 mod budget;
 mod closing;
+mod collection;
 mod common;
 mod dunning;
+mod keys;
 pub mod payment_run;
 mod portal;
 mod reports;
@@ -39,6 +41,11 @@ pub const MANIFEST: &str = include_str!("../app.yaml");
 /// This app's metadata packages, embedded at build time.
 pub fn packages() -> std::result::Result<Vec<ferrum_meta::Package>, ferrum_meta::MetaError> {
     ferrum_meta::catalog::load_embedded(EMBEDDED)
+}
+
+/// [`packages`] without the connector's (`finance_payments`, which depends on Payments): a registry without Payments.
+pub fn packages_without_payments() -> std::result::Result<Vec<ferrum_meta::Package>, ferrum_meta::MetaError> {
+    Ok(packages()?.into_iter().filter(|p| p.name() != collection::PACKAGE).collect())
 }
 
 /// Registers this app's document hooks (and web endpoints). Hooks on platform documents run
@@ -97,8 +104,17 @@ async fn installed(tx: &mut ferrum_kernel::Tx) -> ferrum_kernel::Result<bool> {
 
 pub fn register(h: &mut HookRegistry) {
     h.add_personal_held(Arc::new(FinancePersonal));
-    // "Your subscriptions" on the workspace's portal.
-    h.add_site("finance", Arc::new(portal::FinancePortal));
+    // "Your subscriptions" on the workspace's portal; Finance's vault handle kept beside it (its calls of Payments).
+    let site: Arc<dyn ferrum_kernel::Site> = Arc::new(portal::FinancePortal);
+    keys::remember(&site, h.vault());
+    h.add_site("finance", site);
+    // Payments' events about the payments Automatic Payments asked for (the sink looks only where it is installed).
+    h.add_event_sink(Arc::new(collection::Outcomes));
+    h.scoped(&[collection::PACKAGE.to_string()], |h| {
+        h.register("SalesInvoice", Arc::new(collection::InvoiceCollections))
+            .register("Collection", Arc::new(collection::CollectionHook))
+            .register("Subscription", Arc::new(collection::PayNow));
+    });
     let schedule = Arc::new(terms::ScheduleHook);
     h.register("MonthlyDistribution", Arc::new(budget::DistributionHook))
         .register("Budget", Arc::new(budget::BudgetHook))
@@ -141,6 +157,10 @@ pub fn register(h: &mut HookRegistry) {
         .register("Company", Arc::new(revenue::CompanyRun));
 }
 
+/// The manifest of the connector app with Payments (`connectors/payments/app.yaml`): its package is
+/// `finance_payments`, its code this crate's. It ships with Finance.
+pub const CONNECTOR_MANIFEST: &str = include_str!("../connectors/payments/app.yaml");
+
 /// This app's reports.
 pub fn reports() -> Vec<Arc<dyn ReportSource>> {
     vec![Arc::new(reports::FinanceReports)]
@@ -158,6 +178,7 @@ pub async fn maintenance(k: &Kernel, tenant: uuid::Uuid) -> Result<()> {
         ("dunning", dunning::upkeep(k, &ctx).await),
         ("revaluation", revaluation::upkeep(k, &ctx).await),
         ("revenue contracts", revenue::upkeep(k, &ctx).await),
+        ("collections", collection::upkeep(k, &ctx).await),
     ] {
         if let Err(e) = outcome {
             tracing::warn!(%tenant, "{step} upkeep failed: {e}");
@@ -173,10 +194,12 @@ mod tests {
     fn packages_validate_with_the_platform() {
         let mut all = ferrum_domain::packages().expect("platform packages");
         all.extend(ferrum_app_erp::packages().expect("ERP's packages"));
-        let ours = super::packages().expect("finance packages parse");
+        // `finance_payments` depends on Payments (the connector app): checked where Payments is, by its own tests.
+        let ours: Vec<_> = super::packages().expect("finance packages parse").into_iter().filter(|p| p.name() != super::collection::PACKAGE).collect();
         assert_eq!(ours.iter().map(|p| p.name()).collect::<Vec<_>>(), ["finance"]);
         all.extend(ours);
         ferrum_meta::Catalog::from_packages(all).expect("they validate together");
         assert!(super::MANIFEST.contains("id: finance"));
+        assert!(super::CONNECTOR_MANIFEST.contains("packages: [finance_payments]"));
     }
 }

@@ -1,0 +1,76 @@
+- name: PaymentAccount
+  label: Payment Account
+  kind: master
+  title_field: account_name
+  fields:
+    - {name: account_name, type: data, required: true}
+    - {name: company, type: link, to: Company}
+    - {name: currency, type: link, to: Currency}
+    - {name: capture, type: select, options: [Automatic, Manual], default: Automatic}
+    - {name: sets_up, type: check}
+    - {name: saves_methods, type: check}
+
+- name: PaymentMethod
+  label: Payment Method
+  kind: master
+  title_field: label
+  fields:
+    - {name: label, type: data}
+    - {name: account, type: link, to: PaymentAccount, required: true}
+    - {name: customer, type: link, to: Customer, required: true}
+    - {name: company, type: link, to: Company}
+    - {name: currency, type: link, to: Currency}
+    - {name: status, type: select, options: [Pending, Active, Removing, Removed, Expired, Failed], default: Active}
+    - {name: is_default, type: check}
+    - {name: setup_url, type: data}
+    - {name: return_url, type: data}
+    - {name: make_default, type: check}
+  actions:
+    - name: charge
+      label: Charge
+      permission: write
+      hidden: true
+      params:
+        - {name: amount, type: decimal, required: true}
+        - {name: description, required: true}
+        - {name: invoice}
+        - {name: source_entity}
+        - {name: source_id}
+        - {name: purpose}
+      contract:
+        agent: {money: false, destructive: false, decides: true}
+        effect: transactional_action
+        returns: {type: object}
+        completion: "A payment is asked from the saved method"
+
+- name: PaymentIntent
+  label: Payment
+  kind: master
+  title_field: purpose
+  fields:
+    - {name: status, type: select, options: [Open, Awaiting Payer, Processing, Authorized, Captured, Voided, Expired, Failed]}
+    - {name: closing, type: data}
+    - {name: needs_payer, type: check}
+    - {name: with_people, type: check}
+    - {name: late, type: check}
+    - {name: pay_url, type: data}
+    - {name: failure_reason, type: data}
+    - {name: amount, type: decimal}
+    - {name: method, type: link, to: PaymentMethod}
+    - {name: invoice, type: data}
+    - {name: customer, type: link, to: Customer}
+    - {name: source_entity, type: data}
+    - {name: source_id, type: data}
+    - {name: purpose, type: data}
+  actions:
+    - name: void
+      label: Void
+      permission: write
+      hidden: true
+      params:
+        - {name: reason}
+      contract:
+        agent: {money: false, destructive: true, decides: true}
+        effect: transactional_action
+        returns: {type: object}
+        completion: "The payment closes"

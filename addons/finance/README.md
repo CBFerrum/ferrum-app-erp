@@ -23,3 +23,15 @@ The accountant's work beyond posting, on ERP's ledger.
 - **Subscriptions** billed once per period, prorated where a plan prorates.
 - **Reports**: budget variance, the bank reconciliation statement, a cash flow forecast, receivables
   by installment, dunning and subscription figures, and an overview of what needs attention today.
+
+## Automatic Payments (the connector with Payments)
+
+Where Finance and Payments are both installed, the connector app Automatic Payments (`finance-payments`, package
+`finance_payments`) takes subscription renewals and invoice installments from the customer's default saved payment
+method on their due dates, retries a refusal on the company's days (Payment Retries, "3 5 7" by default), and gives
+up cleanly: the subscription is cancelled with that day as its last, and the customer is told at each step. A
+company may tell customers a number of days before each charge (Notice Before a Charge).
+
+An administrator grants Finance (`app: finance`) "Charge Saved Methods" on each payment account, with `up_to` and
+`per_day`, at a screen in Payments; without it every try fails with Payments' words. A Collection holds no personal
+field: a customer link, amounts, and the reasons Payments gives.

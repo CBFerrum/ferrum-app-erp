@@ -1,0 +1,65 @@
+- name: CollectionTry
+  label: Try
+  kind: child
+  fields:
+    - {name: attempt, type: int, read_only: true, in_list: true}
+    - {name: tried_on, type: date, read_only: true, in_list: true}
+    - {name: by, type: select, options: [Schedule, Person], read_only: true, in_list: true}
+    - {name: payment_intent, type: link, to: PaymentIntent, read_only: true}
+    - {name: amount, type: currency, currency: parent.currency, read_only: true, in_list: true}
+    - {name: outcome, type: select, options: [Sent, Paid, Failed, Action Required, Cancelled], read_only: true, in_list: true}
+    - {name: reason, type: text, read_only: true, in_list: true}
+
+- name: Collection
+  label: Collection
+  module: finance_collections
+  kind: document
+  company_scoped: true
+  numbering: {template: "COL-{seq:6}"}
+  title_field: customer_name
+  description: "An amount of a customer's invoice taken from their saved payment method on its due date, with the retries when it is refused"
+  agent: {money: {amount: amount, currency: currency}, decides: true, sends: false}
+  fields:
+    - {name: company, type: link, to: Company, required: true, read_only: true, in_filter: true}
+    - {name: customer, type: link, to: Customer, required: true, read_only: true, in_filter: true}
+    - {name: customer_name, type: data, fetch_from: customer.customer_name, read_only: true, in_list: true}
+    - {name: invoice, type: link, to: SalesInvoice, required: true, read_only: true, in_list: true}
+    - {name: installment, type: int, default: 0, read_only: true, description: "0: the whole invoice; 1, 2 …: its payment schedule's rows in due-date order"}
+    - {name: subscription, type: link, to: Subscription, read_only: true, in_filter: true}
+    - {name: currency, type: link, to: Currency, read_only: true}
+    - {name: amount, type: currency, currency: currency, read_only: true, in_list: true, description: "Taken at most what the invoice (or the installment) still owes when it is tried"}
+    - {name: due_on, type: date, required: true, read_only: true, in_list: true}
+    - {name: state, type: select, options: [Scheduled, Charging, Paid, Failed, Action Required, Gave Up, Stopped], default: Scheduled, read_only: true,
+       in_list: true, in_filter: true}
+    - {name: next_attempt_on, type: date, read_only: true, in_list: true}
+    - {name: notified_for, type: date, read_only: true, hidden: true, no_copy: true, description: "The try the customer was told of ahead"}
+    - {name: attempts, type: int, default: 0, read_only: true}
+    - {name: scheduled_failures, type: int, default: 0, read_only: true}
+    - {name: first_failed_on, type: date, read_only: true}
+    - {name: payment_intent, type: link, to: PaymentIntent, read_only: true, label: Latest Payment}
+    - {name: last_reason, type: text, read_only: true}
+    - {name: tries, type: table, of: CollectionTry, read_only: true}
+  unique: [[invoice, installment]]
+  indexes: [[state, next_attempt_on], [payment_intent]]
+  actions:
+    - name: retry
+      label: Try Now
+      permission: write
+      condition: "doc.state == 'Scheduled' || doc.state == 'Failed' || doc.state == 'Action Required'"
+      contract:
+        agent: {money: false, destructive: false, decides: true}
+        effect: transactional_action
+        returns: {type: object, properties: {state: {type: string}, payment_intent: {type: [string, "null"], format: uuid}}}
+        completion: "What the invoice still owes is asked of Payments from the customer's saved method, committed with this receipt; the outcome comes later"
+    - name: stop
+      label: Stop Collecting
+      permission: write
+      condition: "doc.state == 'Scheduled' || doc.state == 'Failed' || doc.state == 'Action Required'"
+      params:
+        - {name: reason, type: text, label: Why, required: true}
+      contract:
+        agent: {money: false, destructive: true, decides: true}
+        effect: transactional_action
+        returns: {type: object, properties: {state: {type: string}}}
+        completion: "Nothing more is taken for it; the invoice stays as it is"
+  list: {columns: [number, customer_name, invoice, amount, due_on, state, next_attempt_on], sort: next_attempt_on asc}

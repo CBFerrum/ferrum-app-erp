@@ -67,6 +67,8 @@ overlays:
       - {op: add_field, field: {name: fin_own_income_account, type: link, to: Account, link_filters: {company: {from: parent.company}}, hidden: true, read_only: true, no_copy: true, label: Own Income Account}}
   - entity: Company
     ops:
+      - {op: add_field, column: true, field: {name: fin_charge_notice_days, type: int, min: 0, max: 30, default: 0, label: Notice Before a Charge (Days),
+          description: "Where Automatic Payments takes a customer's saved method: they are told this many days before; 0: not told"}}
       - {op: add_action, action: {name: fin_recognise_contracts, label: Recognise Contract Revenue, permission: write,
           params: [{name: through, type: date, label: Through, description: "Yesterday when empty"}],
           contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {contracts: {type: integer}, recognised: {type: string}, left: {type: array, items: {type: string}}}},

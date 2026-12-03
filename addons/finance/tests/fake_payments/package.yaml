@@ -1,0 +1,8 @@
+# A stand-in for Payments (`ferrum-app-payments`, package 0.1.8) that models what Automatic Payments calls of it
+# (final/INTERFACES-finops.md Y2, Y4, Y7, Y9-Y13): saved methods, a charge (always captured at once), a void that
+# closes until confirmed, an account's facts, its events and the grant. Outcomes are switched by the test.
+package: payments
+version: 0.1.8
+label: Payments (stand-in)
+depends: [selling]
+field_prefix: pay_

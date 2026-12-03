@@ -22,8 +22,8 @@ async fn scenario() {
     let url =
         std::env::var("FERRUM_FINANCE_RUN_TEST_DATABASE_URL").unwrap_or_else(|_| "postgres://ferrum:ferrum@localhost:5432/ferrum_finance_run_test".into());
     let t = T::boot(url, |packages, hooks| {
-        packages.extend(ferrum_finance::packages().expect("finance"));
-        ferrum_finance::register(hooks);
+        packages.extend(ferrum_finance::packages_without_payments().expect("finance"));
+        hooks.app("finance", &[], ferrum_finance::register);
     })
     .await;
     let c = t.company.clone();

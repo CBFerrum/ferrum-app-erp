@@ -40,8 +40,8 @@ fn json_of(r: &SiteResponse) -> Value {
 
 async fn scenario() {
     let t = T::boot(url("FERRUM_FINANCE_PORTAL_TEST_DATABASE_URL", "ferrum_finance_portal_test"), |packages, hooks| {
-        packages.extend(ferrum_finance::packages().expect("finance"));
-        ferrum_finance::register(hooks);
+        packages.extend(ferrum_finance::packages_without_payments().expect("finance"));
+        hooks.app("finance", &[], ferrum_finance::register);
     })
     .await;
     let admin = t.ctx.clone();
