@@ -1707,12 +1707,29 @@ async fn redeem_value(
     let found = found(k, ctx, tx, Some(kind_id), sec).await?;
     let acc = current(ctx, tx, found).await?;
     let kd = kind(k, ctx, tx, kind_id).await?;
+    redeem_account(k, ctx, tx, &kd, &acc, invoice, amount, units).await
+}
+
+/// The body of a redemption once the account is known (by its code, or held by the invoice's customer): a submitted
+/// receiving payment entry from the account pays the invoice; the payment's own submit locks the account and re-checks
+/// what it holds.
+#[allow(clippy::too_many_arguments)]
+async fn redeem_account(
+    k: &Kernel,
+    ctx: &Ctx,
+    tx: &mut Tx,
+    kd: &Kind,
+    acc: &Account,
+    invoice: Uuid,
+    amount: Option<Decimal>,
+    units: Option<Decimal>,
+) -> Result<Value> {
     let inv = k.get_tx(ctx, tx, "SalesInvoice", invoice, false).await?;
     let outstanding = d(&inv, "outstanding_amount");
     let (paid, units) = if kd.units {
         let units = match units {
             Some(u) => u,
-            None => acc.balance().min(covered(ctx, tx, k, &kd, invoice).await?),
+            None => acc.balance().min(covered(ctx, tx, k, kd, invoice).await?),
         };
         // What the units pay: the price, with its share of tax, of that many of the covered lines.
         let lines: Vec<Doc> = rows(&inv, "items").into_iter().filter(|r| id(r, "item").is_some_and(|i| kd.items.contains(&i))).collect();
@@ -1738,7 +1755,146 @@ async fn redeem_value(
     .await?;
     let (op, _) = op_of(ctx, tx, pid, "redeem").await?;
     let after = current(ctx, tx, acc.id).await?;
-    Ok(json!({"payment": pid, "entry": op, "amount": money(paid), "balance": money(after.balance())}))
+    Ok(json!({"payment": pid, "entry": op, "amount": money(paid), "units": units.map(money), "balance": money(after.balance())}))
+}
+
+/// A customer-held account, locked for the change, that `ctx` may use for `customer`'s document: never a bearer card
+/// (its code is its proof), only for its holder's documents, and for an outside person only one their sign-in
+/// address holds (another's is not found).
+async fn held_for(k: &Kernel, ctx: &Ctx, tx: &mut Tx, account: Uuid, customer: Option<Uuid>, field: &str) -> Result<(Account, Kind)> {
+    let acc = lock(ctx, tx, account).await?;
+    let Some(holder) = acc.holder else { return Err(Error::invalid("a card held by the bearer is used with its code")) };
+    if ctx.outside && !crate::portal::customers_of(k, &sys(ctx), tx, &ctx.email.clone()).await?.contains(&holder) {
+        return Err(Error::NotFound("stored value account".into()));
+    }
+    if customer != Some(holder) {
+        return Err(Error::field(field, "it is held by another customer"));
+    }
+    let kd = kind(k, ctx, tx, acc.kind).await?;
+    acc.usable(&kd, ctx.today())?;
+    Ok((acc, kd))
+}
+
+/// `redeem_held {invoice, amount?, units?}`: the account's holder's invoice paid from it without a code, under the
+/// account's row lock (taken first, so two redemptions of its last unit make one).
+async fn redeem_held(k: &Kernel, ctx: &Ctx, tx: &mut Tx, account: Uuid, params: &Value) -> Result<Value> {
+    let invoice = uuid_param(params, "invoice")?.ok_or_else(|| Error::field("invoice", "is required"))?;
+    let inv = get(k, ctx, tx, "SalesInvoice", invoice).await?;
+    if inv.get("docstatus").and_then(Value::as_i64) != Some(1) || b(&inv, "is_return") || d(&inv, "outstanding_amount") <= Decimal::ZERO {
+        return Err(Error::field("invoice", "is not a submitted invoice with something left to pay"));
+    }
+    let (acc, kd) = held_for(k, ctx, tx, account, id(&inv, "customer"), "invoice").await?;
+    if id(&inv, "company") != Some(kd.company) {
+        return Err(Error::field("invoice", format!("{} is another company's", kd.name)));
+    }
+    let units = amount_param(params, "units")?;
+    if kd.units {
+        // Units pay only the invoice's lines of the kind's items.
+        let left = covered(ctx, tx, k, &kd, invoice).await?;
+        if left <= Decimal::ZERO || units.is_some_and(|u| u > left) {
+            return Err(Error::field("units", format!("the invoice's lines of {} need {} more", kd.name, left.max(Decimal::ZERO).normalize())));
+        }
+    }
+    redeem_account(k, ctx, tx, &kd, &acc, invoice, amount_param(params, "amount")?, units).await
+}
+
+/// `refund_held {credit_note, amount?, units?}`: the holder's credit note given back onto the account.
+async fn refund_held(k: &Kernel, ctx: &Ctx, tx: &mut Tx, account: Uuid, params: &Value) -> Result<Value> {
+    let note = uuid_param(params, "credit_note")?.ok_or_else(|| Error::field("credit_note", "is required"))?;
+    let cn = get(k, ctx, tx, "SalesInvoice", note).await?;
+    if cn.get("docstatus").and_then(Value::as_i64) != Some(1) || !b(&cn, "is_return") || d(&cn, "outstanding_amount") >= Decimal::ZERO {
+        return Err(Error::field("credit_note", "nothing is left to give back on this note"));
+    }
+    let (acc, kd) = held_for(k, ctx, tx, account, id(&cn, "customer"), "credit_note").await?;
+    let units = amount_param(params, "units")?;
+    if kd.units && units.is_none() {
+        return Err(Error::field("units", "how many units come back"));
+    }
+    let credit = -d(&cn, "outstanding_amount");
+    let paid = amount_param(params, "amount")?.unwrap_or(credit);
+    let values = json!({"company": kd.company, "payment_type": "Pay", "is_refund": true, "customer": cn.get("customer"), "paid_amount": paid.to_string(),
+        "references": [{"invoice": note, "allocated_amount": paid.to_string()}], "stored_value_units": units.map(|u| u.to_string()),
+        "stored_value_account": acc.id});
+    let pid = payment(k, ctx, tx, values).await?;
+    let (op, _) = op_of(ctx, tx, pid, "refund").await?;
+    let after = current(ctx, tx, acc.id).await?;
+    Ok(json!({"payment": pid, "entry": op, "balance": money(after.balance())}))
+}
+
+/// The units a refund back onto stored value takes: those given, else, onto an account of units, the units that paid
+/// the original sale (`make_refund`; check_payment refuses a units refund without them).
+pub(crate) async fn refund_units(
+    k: &Kernel,
+    ctx: &Ctx,
+    tx: &mut Tx,
+    account: Option<Uuid>,
+    original: Option<Uuid>,
+    given: Option<Decimal>,
+) -> Result<Option<Decimal>> {
+    if given.is_some() {
+        return Ok(given);
+    }
+    let (Some(account), Some(original)) = (account, original) else { return Ok(None) };
+    let acc = current(ctx, tx, account).await?;
+    if !kind(k, ctx, tx, acc.kind).await?.units {
+        return Ok(None);
+    }
+    let used: Decimal = sqlx::query_scalar(
+        "select coalesce(-sum(e.amount), 0) from stored_value_entry e where e.tenant_id = $1 and e.account_id = $2 and e.against_id = $3 and e.entry_type = 'redeem' \
+         and not exists (select 1 from stored_value_entry r where r.tenant_id = e.tenant_id and r.reversal_of = e.id)",
+    )
+    .bind(ctx.tenant)
+    .bind(account)
+    .bind(original)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok((used > Decimal::ZERO).then_some(used))
+}
+
+/// `selling.sales_invoice.stored_value_options`: the accounts the invoice's customer holds that can pay it now,
+/// earliest expiring first, each with what it can pay. An outside person asks only about their own customer's invoice.
+async fn options(k: &Kernel, ctx: &Ctx, tx: &mut Tx, inv: &Doc) -> Result<Value> {
+    let invoice = id(inv, "id").ok_or_else(|| Error::internal("no id"))?;
+    let customer = id(inv, "customer").ok_or_else(|| Error::internal("an invoice without its customer"))?;
+    if ctx.outside && !crate::portal::customers_of(k, &sys(ctx), tx, &ctx.email.clone()).await?.contains(&customer) {
+        return Err(Error::NotFound("SalesInvoice".into()));
+    }
+    let owed = d(inv, "outstanding_amount");
+    let sql = format!(
+        "select {COLUMNS} from {} a where tenant_id = $1 and holder = $2 and company = $3 and coalesce(state, 'Active') = 'Active' \
+         and (expires_on is null or expires_on >= $4) and coalesce(balance, 0) > 0 order by expires_on nulls last, issued_on, id",
+        table(ctx, ACCOUNT)?
+    );
+    let accounts: Vec<Account> =
+        sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(ctx.tenant).bind(customer).bind(id(inv, "company")).bind(ctx.today()).fetch_all(&mut **tx).await?;
+    let mut out = Vec::new();
+    for a in accounts {
+        let kd = kind(k, ctx, tx, a.kind).await?;
+        if kd.bearer || kd.disabled {
+            continue;
+        }
+        let free = a.balance() - held_on(ctx, tx, a.id).await?;
+        let can = if kd.units { free.min(covered(ctx, tx, k, &kd, invoice).await?) } else { free.min(owed) };
+        if can <= Decimal::ZERO {
+            continue;
+        }
+        out.push(json!({"account": a.id, "kind": kd.id, "kind_name": kd.name, "shown": a.label(&kd), "holds": if kd.units { "Units" } else { "Money" },
+                        "unit_name": kd.unit_name.clone().filter(|_| kd.units), "available": money(free), "can_pay": money(can), "expires_on": a.expires_on}));
+    }
+    Ok(json!({"accounts": out}))
+}
+
+/// A sales invoice's stored value question (`stored_value_options`), registered in the selling scope.
+pub struct InvoiceHook;
+
+#[async_trait::async_trait]
+impl DocHook for InvoiceHook {
+    async fn action(&self, hc: &mut HookCtx<'_>, name: &str, doc: &Doc, _: &Value) -> Result<Option<Value>> {
+        if name != "stored_value_options" {
+            return Ok(None);
+        }
+        options(hc.kernel, hc.ctx, hc.tx, doc).await.map(Some)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2108,6 +2264,8 @@ impl DocHook for AccountHook {
                 k.set_values_tx(&sys(ctx), hc.tx, ACCOUNT, account, v).await?;
                 json!({"account": account, "code": code, "pin": pin})
             }
+            "redeem_held" => redeem_held(k, ctx, hc.tx, account, params).await?,
+            "refund_held" => refund_held(k, ctx, hc.tx, account, params).await?,
             "cash_out" => {
                 let from = uuid_param(params, "paid_from")?.ok_or_else(|| Error::field("paid_from", "is required"))?;
                 cash_out(k, ctx, hc.tx, account, amount_param(params, "amount")?, from).await?

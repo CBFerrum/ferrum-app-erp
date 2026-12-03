@@ -1728,6 +1728,15 @@ impl DocHook for InvoiceHook {
                     };
                     if let Some((field, v)) = onto {
                         input.insert(field.into(), json!(v.to_string()));
+                        // Onto an account of units the refund says how many come back: those asked, else those that paid the sale.
+                        let given = match params.get("units").and_then(Value::as_str).map(str::trim).filter(|u| !u.is_empty()) {
+                            Some(u) => Some(u.parse::<Decimal>().map_err(|_| Error::field("units", "is not a number"))?),
+                            None => None,
+                        };
+                        let account = (field == "stored_value_account").then_some(v);
+                        if let Some(units) = crate::stored_value::refund_units(hc.kernel, hc.ctx, hc.tx, account, id(doc, "return_against"), given).await? {
+                            input.insert("stored_value_units".into(), json!(units.to_string()));
+                        }
                     }
                 }
                 let p = create_for_user(hc, "PaymentEntry", input).await?;

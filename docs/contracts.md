@@ -102,6 +102,19 @@ another app's operations*). Each is an action on the company (`id` is the compan
 * `customer_for` takes the oldest enabled customer with the email (or phone), else makes an Individual one, under
   a lock on the address; `customers_of` reads. A person asking directly needs Customer create (read).
 
+## Stored value a customer holds
+
+| Operation | Input (`params`) | Answer |
+|---|---|---|
+| `accounting.stored_value_account.redeem_held` (accounting ^0.4.4; record: the account) | `invoice`, `amount?`, `units?` | `{payment, entry, amount, units, balance}`: a submitted payment entry pays the holder's invoice from the account, under its row lock |
+| `accounting.stored_value_account.refund_held` (accounting ^0.4.4) | `credit_note`, `amount?`, `units?` (required for an account of units) | `{payment, entry, balance}`: the holder's credit note given back onto the account |
+| `selling.sales_invoice.stored_value_options` (selling ^0.2.5; query) | none | `{accounts: [{account, kind, kind_name, shown, holds, unit_name, available, can_pay, expires_on}]}`: the accounts the invoice's customer holds that can pay it now, earliest expiring first |
+
+* Never a bearer card ("a card held by the bearer is used with its code"); only for the holder's own documents ("it
+  is held by another customer"); an outside person only an account a customer of their sign-in address holds, else
+  not found. Units pay only the invoice's lines of the kind's items. Refund (`make_refund`) onto an account of units
+  takes `units`, those that paid the sale when empty.
+
 ## Subscriptions (Finance add-on)
 
 | Operation | Input (`params`) | Answer |

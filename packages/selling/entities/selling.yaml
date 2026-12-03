@@ -477,8 +477,20 @@
        contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: PaymentEntry}, id: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, number: {type: [string, "null"]}}}, completion: "A draft Payment Entry for the invoice's outstanding amount exists, allocated to it, for a caller allowed to create one; nothing is posted until it is submitted, committed with this receipt"}}
     - {name: make_refund, label: Refund, docstatus: [1], permission: read, condition: "doc.is_return && doc.outstanding_amount < 0.0",
        params: [{name: store_credit, label: Into New Store Credit, type: link, to: StoredValueKind,
-                 description: "Refund onto a new account of this kind held by the customer, instead of money. Empty: back onto the stored value that paid the sale, when its kind says so, else in money"}],
+                 description: "Refund onto a new account of this kind held by the customer, instead of money. Empty: back onto the stored value that paid the sale, when its kind says so, else in money"},
+                {name: units, label: Units, type: data, description: "Back onto an account of units: how many; the units that paid the sale when empty"}],
        contract: {effect: transactional_action, returns: {type: object, properties: {entity: {type: string, const: PaymentEntry}, id: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, number: {type: [string, "null"]}}}, completion: "A draft refund Payment Entry for the credit left on this credit note exists, allocated to it (onto stored value when the sale was paid with it or a store-credit kind is given), for a caller allowed to create one; nothing is posted until it is submitted, committed with this receipt"}}
+    - name: stored_value_options
+      label: Stored Value That Can Pay It
+      permission: read
+      read_only: true
+      hidden: true
+      contract:
+        effect: query
+        returns: {type: object, properties: {accounts: {type: array, items: {type: object, properties: {account: {type: string, format: uuid},
+                  kind: {type: string, format: uuid}, kind_name: {type: string}, shown: {type: string}, holds: {type: string}, unit_name: {type: [string, "null"]},
+                  available: {type: string}, can_pay: {type: string}, expires_on: {type: [string, "null"]}}}}}}
+        completion: "The accounts the invoice's customer holds that can pay it now, earliest expiring first, each with what it can pay (money, or units of the covered lines)"
     - {name: make_credit_note, label: Create Credit Note, docstatus: [1], permission: read, condition: "!doc.is_return",
        params: [{name: credit_percent, type: data, label: Credit of Price Only (%),
                  description: "Empty: the goods come back, for what is still returnable. A figure (10): no goods come back, and that share of each line's price is credited"}],

@@ -237,4 +237,31 @@
         - {name: amount, label: Amount, description: "The whole balance when empty"}
         - {name: paid_from, label: Paid From, type: link, to: Account, required: true, description: "The bank or cash account the money leaves"}
       contract: {effect: transactional_action, returns: {type: object, properties: {account: {type: string, format: uuid, x-ferrum-link: StoredValueAccount}, entry: {type: string, format: uuid}, balance: {type: string}}}, completion: "The amount leaves the account and is paid out of the named bank or cash account in the ledger, committed with this receipt"}
+    - name: redeem_held
+      label: Pay an Invoice
+      permission: write
+      hidden: true
+      params:
+        - {name: invoice, type: link, to: SalesInvoice, label: Sales Invoice, required: true}
+        - {name: amount, label: Amount, description: "Money taken; what the invoice still owes, up to what the account has free, when empty"}
+        - {name: units, label: Units, description: "For an account of units: how many; what the invoice's covered lines still need, up to what it has free, when empty"}
+      contract:
+        agent: {money: false, destructive: false, decides: true}
+        effect: transactional_action
+        returns: {type: object, properties: {payment: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, entry: {type: string, format: uuid}, amount: {type: string},
+                  units: {type: [string, "null"]}, balance: {type: string}}}
+        completion: "A submitted payment entry pays the invoice from this account, which the invoice's customer holds, committed with this receipt; the kind's reverse with the entry undoes it"
+    - name: refund_held
+      label: Give Back Onto It
+      permission: write
+      hidden: true
+      params:
+        - {name: credit_note, type: link, to: SalesInvoice, label: Credit Note, required: true}
+        - {name: amount, label: Amount, description: "Money put back; the credit note's credit left when empty"}
+        - {name: units, label: Units, description: "For an account of units: how many come back; required for one"}
+      contract:
+        agent: {money: false, destructive: false, decides: true}
+        effect: transactional_action
+        returns: {type: object, properties: {payment: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, entry: {type: string, format: uuid}, balance: {type: string}}}
+        completion: "A submitted refund puts the credit note's value back onto this account, which the credit note's customer holds, committed with this receipt"
   list: {columns: [code_hint, kind, holder, balance, expires_on, state], sort: issued_on desc}

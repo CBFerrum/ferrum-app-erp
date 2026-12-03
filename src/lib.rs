@@ -129,6 +129,7 @@ pub fn register(h: &mut HookRegistry) {
     });
     h.scoped(&only("selling"), |h| {
         h.register("PromotionCode", Arc::new(promotion::CodeHook))
+            .register("SalesInvoice", Arc::new(stored_value::InvoiceHook))
             .register("PricingRule", Arc::new(pricing::ConditionHook))
             .register("Company", Arc::new(promotion::PriceLinesHook))
             .register("Company", Arc::new(reservation::AvailabilityHook))
