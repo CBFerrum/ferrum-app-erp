@@ -63,6 +63,7 @@ export const erpRoutes: RouteObject[] = [
       // A record that has a desk opens on it, its own form a tab away at /f/; a desk without a record answers its entity's
       // list (the sidebar row, shown only to people who can read it), the plain list at /l/. New records use the plain form.
       { path: "e/PaymentRun/:id", lazy: () => import("./PaymentRun").then((m) => ({ Component: m.PaymentRunDesk })) },
+      { path: "e/Subscription/:id", lazy: () => import("./Subscriptions").then((m) => ({ Component: m.SubscriptionDesk })) },
       { path: "e/TaxReturn/:id", lazy: () => import("./TaxReturn").then((m) => ({ Component: m.TaxReturnDesk })) },
       { path: "e/CarrierShipment/new", element: <Navigate to="/f/CarrierShipment/new" replace /> },
       { path: "e/CarrierShipment/:id", lazy: () => import("./Shipping").then((m) => ({ Component: m.ShipmentDesk })) },

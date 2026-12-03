@@ -1,9 +1,10 @@
 package: finance
-version: 0.1.2
+version: 0.2.0
 label: Finance
 description: Budgets with commitment control, bank accounts, statement import and reconciliation, payment allocation, exchange revaluation, period closing, payment terms and schedules, dunning, subscriptions and advance allocation.
 depends: [accounting, selling, buying]
 field_prefix: fin_
+plain_tables: [fin_customer_change]
 
 modules:
   - name: finance
@@ -75,6 +76,8 @@ overlays:
       - {op: add_field, field: {name: fin_subscription, type: link, to: Subscription, read_only: true, label: Subscription}}
       - {op: add_field, field: {name: fin_subscription_period_start, type: date, read_only: true, label: Subscription Period From}}
       - {op: add_field, field: {name: fin_subscription_period_end, type: date, read_only: true, label: Subscription Period To}}
+      - {op: add_field, field: {name: fin_autopay, type: check, label: Take From Saved Method,
+          description: "Each installment (or the whole invoice) is taken from the customer's saved payment method on its due date, where Automatic Payments is installed"}}
       - op: add_action
         action: {name: allocate_advances, label: Allocate Advance Payments, docstatus: [1], permission: submit, condition: "doc.outstanding_amount > 0.0",
              contract: {effect: transactional_action, returns: {type: object, properties: {allocated: {type: string}, outstanding: {type: string}, advances: {type: array, items: {type: object, properties: {payment_entry: {type: string, format: uuid, x-ferrum-link: PaymentEntry}, number: {type: [string, "null"]}, allocated: {type: string}}}}}}, completion: "The party's unallocated payments in the invoice's currency and account are allocated to it, oldest first, until nothing is outstanding or none is left, committed with this receipt"}}
@@ -134,6 +137,7 @@ overlays:
 # run kept is the instruction the bank was given: it stays with the run.
 personal_data:
   - {entity: PaymentRun, match: lines.supplier_email, erase: [lines.supplier_name, lines.iban, lines.bic, lines.supplier_email]}
+  - {entity: Subscription, match: billing_email, erase: [billing_email, cancellation_reason]}
 
 messages:
   - key: finance.remittance_advice

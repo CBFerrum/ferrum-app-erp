@@ -1,0 +1,412 @@
+//! A subscription's life (S3-1, design/S3-subscriptions.md 2.2.1, 2.6): trials, days paid elsewhere, set-up fees,
+//! agreed prices, changes now and from the next period, a customer's own rules, keep, pause and resume, credit
+//! carried forward, against a real PostgreSQL (`FERRUM_FINANCE_SUBSCRIPTIONS_TEST_DATABASE_URL`, default
+//! `ferrum_finance_subscriptions_test`; reset first). Dates follow the workspace's day: periods are monthly from the
+//! first day of the month two months back, so three periods have come due by today.
+
+#[path = "../../../tests/common/mod.rs"]
+mod common;
+use chrono::{Datelike, Duration, Months, NaiveDate};
+use common::*;
+use ferrum_kernel::capability::Invocation;
+use ferrum_kernel::vault::Vault;
+use ferrum_kernel::{Ctx, Error};
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use uuid::Uuid;
+
+/// An app that cancels subscriptions for its records.
+const CALLER: &str = r#"
+package: subcaller
+version: 0.1.0
+label: Subscription Caller
+depends: [finance]
+uses:
+  - {capability: finance.subscription.cancel_subscription, version: '^0.2'}
+"#;
+
+#[test]
+fn subscriptions_have_a_life() {
+    run(scenario());
+}
+
+fn n(s: &str) -> Decimal {
+    s.parse().unwrap()
+}
+
+fn ids(v: &Value) -> Vec<Uuid> {
+    v["invoices"].as_array().map(|a| a.iter().map(|x| x.as_str().unwrap().parse().unwrap()).collect()).unwrap_or_default()
+}
+
+fn says(e: &str, needle: &str) -> bool {
+    e.contains(needle)
+}
+
+/// A customer's own context, as Finance's portal and a store's page run it (`ctx.outside`, elevated by the page).
+fn customer(admin: &Ctx) -> Ctx {
+    let mut c = admin.clone();
+    c.outside = true;
+    ferrum_domain::util::elevated(&c)
+}
+
+async fn scenario() {
+    let url = url("FERRUM_FINANCE_SUBSCRIPTIONS_TEST_DATABASE_URL", "ferrum_finance_subscriptions_test");
+    let handle: Arc<Mutex<Option<Vault>>> = Arc::default();
+    let kept = handle.clone();
+    let t = T::boot(url, move |packages, hooks| {
+        packages.extend(ferrum_finance::packages().expect("finance"));
+        packages.extend(ferrum_meta::catalog::load_embedded(&[("subcaller", "package.yaml", CALLER)]).expect("the caller"));
+        ferrum_finance::register(hooks);
+        hooks.app("subcaller", &[], move |h| *kept.lock().unwrap() = Some(h.vault()));
+        hooks.own("subcaller", &["subcaller".to_string()]);
+    })
+    .await;
+    let vault = handle.lock().unwrap().clone().expect("the caller's handle");
+    let c = t.company.clone();
+    let admin = t.ctx.clone();
+    let today = admin.today();
+    let m0 = today.with_day(1).unwrap();
+    let a = m0.checked_sub_months(Months::new(2)).unwrap();
+    let next = m0.checked_add_months(Months::new(1)).unwrap();
+    let inr = t.find_one("Currency", json!({"code": "INR"})).await["id"].clone();
+    let group = t.find_one("ItemGroup", json!({"group_name": "Services"})).await["id"].clone();
+    let nos = t.find_one("Uom", json!({"uom_name": "Nos"})).await["id"].clone();
+    let item = |code: &str| {
+        let (t, group, nos) = (&t, group.clone(), nos.clone());
+        let code = code.to_string();
+        async move { uid(&t.insert("Item", json!({"item_code": code, "item_name": code, "item_group": group, "stock_uom": nos, "is_stock_item": false})).await) }
+    };
+    let (svc, setup, seat_item) = (item("SVC").await, item("SETUP").await, item("SEAT").await);
+    let plan = |name: &str, it: Uuid, price: &str, extra: Value| {
+        let mut v = json!({"plan_name": name, "item": it.to_string(), "currency": inr, "price": price, "billing_interval": "Month", "interval_count": 1});
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let t = &t;
+        async move { uid(&t.insert("SubscriptionPlan", v).await) }
+    };
+    let pro = plan("Pro", svc, "310", json!({})).await;
+    let seats = plan("Seats", seat_item, "31", json!({"max_qty": "3", "offered_to_customers": true, "customers_may_pause": true})).await;
+    let hidden = plan("Hidden", svc, "999", json!({})).await;
+    let mut who = 0;
+    let mut customer_named = async || {
+        who += 1;
+        uid(&t.insert("Customer", json!({"customer_name": format!("Customer {who}"), "email": format!("c{who}@subs.test")})).await).to_string()
+    };
+    let sub = |customer: String, start: NaiveDate, plans: Value, extra: Value| {
+        let mut v = json!({"company": c, "customer": customer, "start_date": start.to_string(), "billing_anchor": start.with_day(1).unwrap().to_string(), "plans": plans});
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let t = &t;
+        async move { uid(&t.insert("Subscription", v).await) }
+    };
+    let generate = |id: Uuid| {
+        let t = &t;
+        async move { t.action("Subscription", id, "generate_invoices", json!({})).await.expect("generate") }
+    };
+    let total = |inv: Uuid| {
+        let t = &t;
+        async move { dec(&t.get("SalesInvoice", inv).await["grand_total"]) }
+    };
+    let periods = |id: Uuid| {
+        let t = &t;
+        async move {
+            t.sql::<(NaiveDate, NaiveDate, Option<Uuid>, bool)>(
+                "select period_start, period_end, invoice_id, paused from fin_subscription_period where subscription_id = $1 order by period_start",
+                id,
+            )
+            .await
+        }
+    };
+    let one = |p: &str, q: &str| json!([{"plan": p, "qty": q}]);
+    let (pro_s, seats_s, hidden_s) = (pro.to_string(), seats.to_string(), hidden.to_string());
+
+    // ── actions_declare_their_params_and_contracts: every action reached through the gate with its parameters ──
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
+    let gate = |name: &str, params: Value, key: &str| {
+        Invocation::new(&format!("finance.subscription.{name}"), json!({"id": s.to_string(), "params": params})).key(key)
+    };
+    t.k.invoke(&admin, gate("generate_invoices", json!({"as_of": today.to_string()}), "d-1")).await.expect("generate_invoices {as_of}");
+    t.k.invoke(&admin, gate("change_plans", json!({"plans": [{"plan": pro_s, "qty": "2", "price": "300"}], "when": "Next Period"}), "d-2"))
+        .await
+        .expect("change_plans {plans, when}");
+    t.k.invoke(&admin, gate("pause", json!({"from": next.to_string(), "resume_on": (next + Duration::days(40)).to_string()}), "d-3")).await.expect("pause");
+    t.k.invoke(&admin, gate("resume", json!({"on": next.to_string()}), "d-4")).await.expect("resume {on}");
+    t.k.invoke(&admin, gate("cancel_subscription", json!({"at_period_end": true, "reason": "moving"}), "d-5")).await.expect("cancel_subscription");
+    t.k.invoke(&admin, gate("keep_subscription", json!({}), "d-6")).await.expect("keep_subscription");
+    let e = t.k.invoke(&admin, gate("pause", json!({"bogus": 1}), "d-7")).await.unwrap_err();
+    assert!(format!("{e:?}").contains("bogus"), "an undeclared parameter is refused: {e:?}");
+
+    // ── an_app_cancels_at_period_end_through_the_gate ──
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
+    generate(s).await;
+    let mut tx = t.k.db.tenant_tx(admin.tenant).await.unwrap();
+    let done =
+        t.k.call_tx(
+            &vault,
+            &admin,
+            &mut tx,
+            &Invocation::new("finance.subscription.cancel_subscription", json!({"id": s.to_string(), "params": {"at_period_end": true}})).key("sub-cancel:1"),
+        )
+        .await
+        .expect("the app cancels");
+    tx.commit().await.unwrap();
+    assert_eq!(done.result["cancellation_date"], json!((next - Duration::days(1)).to_string()), "{:?}", done.result);
+    let d = t.get("Subscription", s).await;
+    assert_eq!((d["status"].clone(), d["cancel_at_period_end"].clone()), (json!("Active"), json!(true)));
+
+    // ── concurrent_runs_invoice_a_period_once (guard: the period claim's key) ──
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
+    let racers: Vec<_> = (0..4)
+        .map(|_| {
+            let (k, ctx) = (t.k.clone(), admin.clone());
+            tokio::spawn(async move { k.run_action(&ctx, "Subscription", s, "generate_invoices", json!({})).await })
+        })
+        .collect();
+    let mut made = 0;
+    for r in racers {
+        made += ids(&r.await.unwrap().expect("each run is answered")).len();
+    }
+    assert_eq!(made, 3, "three periods, each invoiced once");
+    let rows = periods(s).await;
+    assert_eq!(rows.len(), 3);
+    let invoiced: i64 = t.sql::<(i64,)>("select count(*) from e_sales_invoice where ext->>'fin_subscription' = $1::text", s).await[0].0;
+    assert_eq!(invoiced, 3, "no period has two invoices");
+
+    // ── prepaid_days_are_claimed_without_an_invoice ──
+    let paid_to = a.checked_add_months(Months::new(1)).unwrap() - Duration::days(1);
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({"prepaid_until": paid_to.to_string()})).await;
+    let made = ids(&generate(s).await);
+    let rows = periods(s).await;
+    assert_eq!((rows[0].0, rows[0].1, rows[0].2), (a, paid_to, None), "the first month is counted, not invoiced");
+    assert_eq!(made.len(), 2, "the two months after it are invoiced");
+
+    // ── the_setup_fee_is_billed_once_with_the_first_invoiced_period ──
+    let fee_plan = plan("With Set-up", svc, "100", json!({"setup_fee": "50", "setup_item": setup.to_string()})).await;
+    let s = sub(customer_named().await, a, one(&fee_plan.to_string(), "1"), json!({})).await;
+    let made = ids(&generate(s).await);
+    assert_eq!(total(made[0]).await, n("150"), "the first invoice carries the fee");
+    assert_eq!((total(made[1]).await, total(made[2]).await), (n("100"), n("100")), "once");
+    let first = t.get("SalesInvoice", made[0]).await;
+    let fee_line = first["items"].as_array().unwrap().iter().find(|l| l["item"] == json!(setup.to_string())).expect("the fee's line").clone();
+    assert_eq!((fee_line["service_start_date"].clone(), fee_line["service_end_date"].clone()), (json!(a.to_string()), json!(a.to_string())));
+    // Paid elsewhere from the start: no fee.
+    let s = sub(customer_named().await, a, one(&fee_plan.to_string(), "1"), json!({"prepaid_until": paid_to.to_string()})).await;
+    for inv in ids(&generate(s).await) {
+        assert_eq!(total(inv).await, n("100"), "no set-up fee after days paid elsewhere");
+    }
+
+    // ── a_plan_trial_applies_when_none_is_given ──
+    let trial = plan("Trial", svc, "10", json!({"trial_days": 14})).await;
+    let s = sub(customer_named().await, today, one(&trial.to_string(), "1"), json!({})).await;
+    assert_eq!(t.get("Subscription", s).await["trial_end"], json!((today + Duration::days(13)).to_string()));
+    let s = sub(customer_named().await, today, one(&trial.to_string(), "1"), json!({"trial_end": (today + Duration::days(2)).to_string()})).await;
+    assert_eq!(t.get("Subscription", s).await["trial_end"], json!((today + Duration::days(2)).to_string()), "its own trial stands");
+    let s = sub(customer_named().await, today, one(&trial.to_string(), "1"), json!({"prepaid_until": today.to_string()})).await;
+    assert_eq!(t.get("Subscription", s).await["trial_end"], Value::Null, "paid for: no trial");
+
+    // ── an_agreed_price_bills_and_prorates: 200 agreed on a 310 plan, starting on the 11th of a month ──
+    let mid = a + Duration::days(10);
+    let s = sub(customer_named().await, mid, json!([{"plan": pro_s, "qty": "1", "price": "200"}]), json!({})).await;
+    let made = ids(&generate(s).await);
+    let full = (a.checked_add_months(Months::new(1)).unwrap() - a).num_days();
+    let stub = (Decimal::from(200) * Decimal::from(full - 10) / Decimal::from(full)).round_dp(9).round_dp(2);
+    assert_eq!(total(made[0]).await, stub, "the stub at the agreed price, by the day");
+    assert_eq!(total(made[1]).await, n("200"), "a whole period at the agreed price");
+
+    // ── next_period_changes_wait_and_apply_unprorated ──
+    let s = sub(customer_named().await, a, one(&seats_s, "1"), json!({})).await;
+    generate(s).await;
+    let r = t.action("Subscription", s, "change_plans", json!({"plans": [{"plan": seats_s, "qty": "3"}], "when": "Next Period"})).await.expect("next period");
+    assert_eq!((ids(&r).len(), r["pending_from"].clone()), (0, json!(next.to_string())), "nothing billed now: {r:?}");
+    let d = t.get("Subscription", s).await;
+    assert_eq!((d["pending_from"].clone(), d["plans"][0]["qty"].clone()), (json!(next.to_string()), d["plans"][0]["qty"].clone()));
+    assert_eq!(dec(&d["plans"][0]["qty"]), n("1"), "the plans now are unchanged");
+    // Its day comes when that period is invoiced: billed in advance (40 days before), the whole period at 3 seats.
+    t.k.update(&admin, "Subscription", s, obj(json!({"generate_invoice_days_before": 40})), None).await.expect("bill ahead");
+    let made = ids(&generate(s).await);
+    assert_eq!(total(*made.last().unwrap()).await, n("93"), "3 seats × 31, not prorated");
+    let d = t.get("Subscription", s).await;
+    assert_eq!((dec(&d["plans"][0]["qty"]), d["pending_from"].clone()), (n("3"), Value::Null), "applied once and cleared");
+
+    // ── customers_change_only_to_offered_plans_and_never_backdate (guard: the customer rules) ──
+    let me = customer(&admin);
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
+    generate(s).await;
+    let e = t.k.run_action(&me, "Subscription", s, "change_plans", json!({"plans": [{"plan": hidden_s, "qty": "1"}]})).await.unwrap_err();
+    assert!(says(&format!("{e:?}"), "is not a plan customers may choose"), "{e:?}");
+    let e =
+        t.k.run_action(&me, "Subscription", s, "change_plans", json!({"plans": [{"plan": seats_s, "qty": "1"}], "effective_date": a.to_string()}))
+            .await
+            .unwrap_err();
+    assert!(says(&format!("{e:?}"), "a customer's change takes effect today or from the next period"), "{e:?}");
+    let e = t.k.run_action(&me, "Subscription", s, "change_plans", json!({"plans": [{"plan": seats_s, "qty": "1", "price": "1"}]})).await.unwrap_err();
+    assert!(says(&format!("{e:?}"), "a customer does not set a price"), "{e:?}");
+    t.k.run_action(&me, "Subscription", s, "change_plans", json!({"plans": [{"plan": pro_s, "qty": "1"}, {"plan": seats_s, "qty": "2"}]}))
+        .await
+        .expect("an offered plan beside one already held");
+
+    // ── customers_change_at_most_five_times_a_day (guard: the count) ──
+    let s = sub(customer_named().await, a, one(&seats_s, "1"), json!({})).await;
+    for q in ["2", "3", "1", "2", "3"] {
+        t.k.run_action(&me, "Subscription", s, "change_plans", json!({"plans": [{"plan": seats_s, "qty": q}], "when": "Next Period"}))
+            .await
+            .expect("within five");
+    }
+    let e = t.k.run_action(&me, "Subscription", s, "change_plans", json!({"plans": [{"plan": seats_s, "qty": "1"}], "when": "Next Period"})).await.unwrap_err();
+    assert!(says(&format!("{e:?}"), "at most five times a day"), "{e:?}");
+    t.action("Subscription", s, "change_plans", json!({"plans": [{"plan": seats_s, "qty": "1"}], "when": "Next Period"}))
+        .await
+        .expect("the workspace's people are not counted");
+
+    // ── customers_cancel_only_at_period_end (guard: the customer rule) ──
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
+    generate(s).await;
+    let e = t.k.run_action(&me, "Subscription", s, "cancel_subscription", json!({"date": today.to_string()})).await.unwrap_err();
+    assert!(says(&format!("{e:?}"), "a customer cancels at the end of the period"), "{e:?}");
+    let r = t.k.run_action(&me, "Subscription", s, "cancel_subscription", json!({})).await.expect("cancelled at the period end");
+    assert_eq!((r["cancellation_date"].clone(), ids(&r).len()), (json!((next - Duration::days(1)).to_string()), 0), "nothing credited: {r:?}");
+    assert_eq!(t.get("Subscription", s).await["cancel_at_period_end"], json!(true));
+
+    // ── keep_withdraws_the_cancellation_and_rebills_credited_periods ──
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({"generate_invoice_days_before": 40})).await;
+    let billed = ids(&generate(s).await);
+    assert_eq!(billed.len(), 4, "next month is billed ahead");
+    let r = t.action("Subscription", s, "cancel_subscription", json!({"at_period_end": true})).await.expect("cancel at the end");
+    let credited = ids(&r);
+    assert_eq!((credited.len(), total(credited[0]).await), (1, n("-310")), "next month credited");
+    let r = t.action("Subscription", s, "keep_subscription", json!({})).await.expect("kept");
+    let rebilled = ids(&r);
+    assert_eq!((rebilled.len(), total(rebilled[0]).await), (1, n("310")), "and billed again");
+    let d = t.get("Subscription", s).await;
+    assert_eq!((d["cancellation_date"].clone(), d["cancel_at_period_end"].clone()), (Value::Null, json!(false)));
+    let e = t.action("Subscription", s, "keep_subscription", json!({})).await.unwrap_err();
+    assert!(says(&e, "can be withdrawn") || says(&e, "condition"), "nothing to withdraw twice: {e}");
+
+    // ── a_mid_period_pause_credits_and_resume_rebills_exactly ──
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
+    generate(s).await;
+    let r = t.action("Subscription", s, "pause", json!({"from": today.to_string()})).await.expect("paused today");
+    let credit = ids(&r);
+    assert_eq!(credit.len(), 1, "the invoiced days from today are credited");
+    let r = t.action("Subscription", s, "resume", json!({"on": today.to_string()})).await.expect("resumed today");
+    let rebill = ids(&r);
+    assert_eq!(rebill.len(), 1);
+    assert_eq!(total(credit[0]).await + total(rebill[0]).await, Decimal::ZERO, "credited and billed again to the cent");
+    assert_eq!(t.get("Subscription", s).await["paused_from"], Value::Null);
+
+    // ── a_pause_from_next_period_bills_nothing_until_resumed ──
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({"generate_invoice_days_before": 40})).await;
+    let r = t.action("Subscription", s, "pause", json!({})).await.expect("paused from the next period");
+    assert_eq!(r["paused_from"], json!(m0.to_string()), "the first period not invoiced: {r:?}");
+    let made = ids(&generate(s).await);
+    assert_eq!(made.len(), 2, "only the months before the pause");
+    let d = t.get("Subscription", s).await;
+    assert_eq!(d["next_invoice_date"], Value::Null, "nothing until it is resumed");
+    let r = t.action("Subscription", s, "resume", json!({"on": next.to_string()})).await.expect("resumed");
+    assert_eq!(ids(&r).len(), 0);
+    let rows = periods(s).await;
+    assert!(rows.iter().any(|p| p.3 && p.0 == m0 && p.1 == next - Duration::days(1)), "the paused month is claimed, never billed: {rows:?}");
+    let made = ids(&generate(s).await);
+    assert_eq!((made.len(), total(made[0]).await), (1, n("310")), "billing goes on from the resume");
+
+    // ── a_scheduled_resume_happens_once ──
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
+    generate(s).await;
+    t.action("Subscription", s, "pause", json!({"from": m0.to_string(), "resume_on": today.max(m0 + Duration::days(1)).to_string()})).await.expect("pause");
+    if today > m0 {
+        ferrum_finance::maintenance(&t.k, admin.tenant).await.expect("upkeep");
+        ferrum_finance::maintenance(&t.k, admin.tenant).await.expect("upkeep again");
+        let d = t.get("Subscription", s).await;
+        assert_eq!((d["paused_from"].clone(), d["resume_on"].clone()), (Value::Null, Value::Null), "resumed by the upkeep");
+        let resumed: i64 = t.sql::<(i64,)>("select count(*) from fin_subscription_change where subscription_id = $1 and mrr_before = 0", s).await[0].0;
+        assert_eq!(resumed, 1, "once");
+    }
+
+    // ── cancelling_while_paused_credits_nothing_more ──
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
+    generate(s).await;
+    t.action("Subscription", s, "pause", json!({"from": today.to_string()})).await.expect("paused");
+    let r = t.action("Subscription", s, "cancel_subscription", json!({})).await.expect("cancelled");
+    assert_eq!(ids(&r).len(), 0, "the pause credited the days already");
+    assert_eq!(r["cancellation_date"], json!((today - Duration::days(1)).to_string()));
+    let d = t.get("Subscription", s).await;
+    assert_eq!((d["paused_from"].clone(), d["status"].clone()), (Value::Null, json!("Cancelled")));
+
+    // ── stored_value_plan_lines_are_never_prorated_or_credited (drafts: a kind's posting is not this test's) ──
+    let loads = item("CREDITS").await;
+    {
+        let mut tx = t.k.db.tenant_tx(admin.tenant).await.unwrap();
+        sqlx::query("update e_item set stored_value_kind = $2 where id = $1").bind(loads).bind(Uuid::now_v7()).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    let credits = plan("Credits", loads, "100", json!({})).await;
+    let s = sub(customer_named().await, mid, one(&credits.to_string(), "2"), json!({"submit_invoices": false})).await;
+    let made = ids(&generate(s).await);
+    assert_eq!(total(made[0]).await, n("200"), "the stub loads the whole of it");
+    let r = t.action("Subscription", s, "change_plans", json!({"plans": [{"plan": credits.to_string(), "qty": "1"}]})).await.expect("fewer");
+    assert_eq!(ids(&r).len(), 0, "never credited mid-period");
+
+    // ── credit_notes_carry_to_the_next_invoice ──
+    let who_owes = customer_named().await;
+    let s = sub(who_owes.clone(), m0, one(&pro_s, "1"), json!({"generate_invoice_days_before": 40})).await;
+    let first = ids(&generate(s).await);
+    assert_eq!(first.len(), 1, "this month; next month's day is not yet within 40 days");
+    let note = t
+        .post(
+            "SalesInvoice",
+            json!({"company": c, "customer": who_owes, "is_return": true, "items": [{"item": svc.to_string(), "qty": "-1", "price_list_rate": "50"}]}),
+        )
+        .await;
+    {
+        let mut tx = t.k.db.tenant_tx(admin.tenant).await.unwrap();
+        sqlx::query("update e_sales_invoice set ext = ext || jsonb_build_object('fin_subscription', $2::text) where id = $1")
+            .bind(uid(&note))
+            .bind(s.to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    t.k.update(&admin, "Subscription", s, obj(json!({"generate_invoice_days_before": 365})), None).await.expect("bill further ahead");
+    let later = ids(&generate(s).await);
+    let owed = dec(&t.get("SalesInvoice", later[0]).await["outstanding_amount"]);
+    assert_eq!(owed, n("260"), "the 50 credit is taken off the next invoice");
+    assert_eq!(dec(&t.get("SalesInvoice", uid(&note)).await["outstanding_amount"]), Decimal::ZERO, "and used once");
+
+    // ── max_quantity_is_enforced (guard: the plan's most) ──
+    let e =
+        t.k.insert(
+            &admin,
+            "Subscription",
+            obj(json!({"company": c, "customer": customer_named().await, "start_date": a.to_string(), "plans": one(&seats_s, "4")})),
+        )
+        .await
+        .unwrap_err();
+    assert!(says(&format!("{e:?}"), "allows at most 3"), "{e:?}");
+    let s = sub(customer_named().await, a, one(&seats_s, "3"), json!({})).await;
+    let e = t.action("Subscription", s, "change_plans", json!({"plans": [{"plan": seats_s, "qty": "4"}]})).await.unwrap_err();
+    assert!(says(&e, "allows at most 3"), "{e}");
+
+    // ── the_end_date_cannot_move_before_invoiced_days ──
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
+    generate(s).await;
+    let e = t.k.update(&admin, "Subscription", s, obj(json!({"end_date": (m0 - Duration::days(1)).to_string()})), None).await.unwrap_err();
+    assert!(says(&format!("{e:?}"), "stop it earlier with Cancel Subscription"), "{e:?}");
+    t.k.update(&admin, "Subscription", s, obj(json!({"end_date": (next + Duration::days(60)).to_string()})), None).await.expect("a later end is fine");
+
+    // ── a_person_without_write_is_refused ──
+    let user = t.k.create_user(&admin, "reader@subs.test", "Reader", Some("Correct-Horse-9"), &["Stock User".into()], false).await.expect("user");
+    let reader = t.k.load_ctx(admin.tenant, user, None, "it".into()).await.unwrap();
+    for (name, params) in [("pause", json!({})), ("change_plans", json!({"plans": [{"plan": pro_s, "qty": "2"}]})), ("cancel_subscription", json!({}))] {
+        let tried = t.k.run_action(&reader, "Subscription", s, name, params).await;
+        assert!(matches!(tried, Err(Error::Forbidden(_)) | Err(Error::NotFound(_))), "{name}: {tried:?}");
+    }
+
+    // ── billing_email_is_erased ──
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
+    let d = t.get("Subscription", s).await;
+    let email = d["billing_email"].as_str().expect("the customer's email by default").to_string();
+    t.action("Subscription", s, "cancel_subscription", json!({"reason": "Too dear for Ann"})).await.expect("cancel");
+    t.k.erase_personal_data(&admin, &email, "request").await.expect("erase");
+    let d = t.get("Subscription", s).await;
+    assert!(d["billing_email"].is_null() && d["cancellation_reason"].is_null(), "{d:?}");
+}

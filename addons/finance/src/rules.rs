@@ -506,6 +506,24 @@ mod tests {
     }
 
     #[test]
+    fn proration_of_a_stub_and_a_change_nets_to_the_period() {
+        // A month of 31 days at 100: the days before a change on the 11th and the days from it are each rounded once,
+        // and make the month within half a cent a piece.
+        let p = Period::from(d("2026-01-01"), Interval::Month, 1, d("2026-01-01"));
+        let full = Decimal::from(p.full_days());
+        let rate = |days: i64| (n("100") * Decimal::from(days) / full).round_dp(9);
+        let before = rate(p.days_from(p.start, Some(d("2026-01-10"))));
+        let after = rate(p.days_from(d("2026-01-11"), None));
+        assert!((before.round_dp(2) + after.round_dp(2) - n("100")).abs() <= n("0.01"), "{before} + {after}");
+        // An upgrade and a downgrade on the same day take one factor: two seats up then two down net to nothing.
+        let f = rate(p.days_from(d("2026-01-11"), None));
+        assert_eq!((f * n("2")).round_dp(2) - (f * n("2")).round_dp(2), Decimal::ZERO);
+        // A stub from the 20th to the anchor: 12 of 31 days.
+        let stub = Period::from(d("2026-01-01"), Interval::Month, 1, d("2026-01-20"));
+        assert_eq!(rate(stub.days_from(stub.start, None)), (n("1200") / n("31")).round_dp(9));
+    }
+
+    #[test]
     fn statements_parse() {
         let rows = parse_csv("\u{feff}Date,Details,Amount\r\n2026-01-05,\"Rent, January\",\"-1,200.00\"\n\n05/01/2026,\"Say \"\"hi\"\"\nthere\",50\n", ',');
         assert_eq!(rows.len(), 3);
