@@ -311,11 +311,15 @@ async fn scenario() {
     let seen = available(&admin).await.expect("read");
     assert_eq!(seen.result["lines"][0]["qty"], json!("7"), "{:?}", seen.result);
     assert!(!seen.result.to_string().contains("valuation") && seen.result["lines"][0].get("value").is_none(), "no cost: {:?}", seen.result);
-    // A query through a use runs as the person (platform: `Kernel::call_tx` runs only a change as the use), so ERP
-    // cannot tell the technician's own context from a direct read and refuses it; the calling app asks that one
-    // question as the engine, as Field Service does. When the platform names the app on a query (PLATFORM-NEEDS, 2
-    // Dec, ERP), flip the first assertion: the technician is then served through the use.
-    assert!(available(&tech).await.is_err(), "the person's own context through the use reads no stock today (platform need)");
+    // stock_available_is_answered_to_the_app_for_a_person_without_stock_rights (ERP-Q; platform N2, PLATFORM-NEEDS 2
+    // Dec: a query of a granted use runs with `ctx.app` set): the technician's own context through the use is served,
+    // quantities only. Guard: `may()`'s `app.is_some()` arm (removed, this is refused).
+    let through = available(&tech).await.expect("the technician through the use");
+    assert_eq!(through.result["lines"][0]["qty"], seen.result["lines"][0]["qty"], "the same quantities as the submit path's balance");
+    assert!(through.result["lines"][0].get("cost").is_none() && through.result["lines"][0].get("value").is_none(), "no cost, no value: {:?}", through.result);
+    // the_same_person_asking_directly_is_refused
+    let direct = Invocation::new("inventory.company.stock_available", json!({"id": cid, "params": {"lines": [{"item": filter, "warehouse": stores}]}}));
+    assert!(k.invoke(&tech, direct).await.is_err(), "asked directly, the technician is refused");
     let engine = ferrum_domain::util::elevated(&tech);
     let asked = available(&engine).await.expect("asked as the engine through the use");
     assert_eq!(asked.result["lines"][0]["qty"], json!("7"), "quantities only, through the use");

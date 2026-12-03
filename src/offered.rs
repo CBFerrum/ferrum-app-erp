@@ -462,9 +462,10 @@ fn acting(hc: &HookCtx<'_>) -> ferrum_kernel::Ctx {
     hc.ctx.clone()
 }
 
-/// A direct caller's right to `action` on `entity`; an app's call has its grant instead.
+/// A direct caller's right to `action` on `entity`; an app's call has its grant instead, a change (run as the system)
+/// and a query alike (the platform names the app on a granted use's query: `ctx.app`).
 fn may(hc: &HookCtx<'_>, entity: &str, action: Action) -> Result<()> {
-    if hc.ctx.is_system { Ok(()) } else { hc.ctx.require(entity, action).map(|_| ()) }
+    if hc.ctx.is_system || hc.ctx.app.is_some() { Ok(()) } else { hc.ctx.require(entity, action).map(|_| ()) }
 }
 
 /// An app's call through its granted use leaves an audit entry on the record it made or changed, naming the app beside
@@ -621,7 +622,8 @@ async fn cancel_issue(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result
 /// `inventory.company.stock_available {lines: [{item, warehouse}]}`: what is in each warehouse of the company, from
 /// the balance the stock entry's submit checks, as the person may read stock there; no value, no cost.
 async fn stock_available(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Result<Value> {
-    let me = acting(hc);
+    // An app's query through its use reads as the engine: quantities only, as the contract says (no cost, no value).
+    let me = if hc.ctx.app.is_some() { sys(hc.ctx) } else { acting(hc) };
     may(hc, "StockEntry", Action::Read)?;
     let mut out = Vec::new();
     for (i, l) in list(params, "lines", MAX_LINES)?.iter().enumerate() {
