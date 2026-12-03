@@ -36,6 +36,7 @@
     - {name: hidden, type: check}
 
 - name: FinancialReport
+  agent: {money: false, decides: false, sends: false}
   label: Financial Report Layout
   label_plural: Financial Report Layouts
   kind: master

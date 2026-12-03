@@ -29,7 +29,7 @@
   unique: [[item, revision]]
   actions:
     - {name: approve_revision, label: Approve, permission: read, condition: "doc.status == 'Draft'",
-       contract: {effect: transactional_action, returns: {type: object, properties: {approved: {type: boolean}}}, completion: "The revision is approved by a Production Supervisor other than its author and becomes the one runs follow, committed with this receipt"}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {approved: {type: boolean}}}, completion: "The revision is approved by a Production Supervisor other than its author and becomes the one runs follow, committed with this receipt"}}
   list: {columns: [item, revision, bom, status], sort: revision desc}
 
 - name: OperatorQualification
@@ -86,10 +86,10 @@
   actions:
     - {name: release_run, label: Release, permission: read, condition: "doc.status == 'Planned'",
        params: [{name: event_id, label: Event Id, type: data, description: "The same id releases once, however many times it is sent"}],
-       contract: {effect: transactional_action, returns: {type: object}, completion: "The run is Released to its workstation once, past its gates (qualification, holds), and its materials are called for, committed with this receipt. Production Supervisor"}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object}, completion: "The run is Released to its workstation once, past its gates (qualification, holds), and its materials are called for, committed with this receipt. Production Supervisor"}}
     - {name: confirm_materials, label: Confirm Materials, permission: read, condition: "doc.status == 'Released'",
        params: [{name: found, label: What You Checked, type: text, required: true}],
-       contract: {effect: transactional_action, returns: {type: object}, completion: "The run's materials are confirmed at the line, with what was checked, committed with this receipt. Production Supervisor"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "The run's materials are confirmed at the line, with what was checked, committed with this receipt. Production Supervisor"}}
     - {name: record_event, label: Record a Step, permission: read,
        params: [{name: event_id, label: Event Id, type: data, required: true, description: "The same id lands once, however many times it is sent"},
                 {name: kind, label: Step, type: select, options: [start, pause, resume, consume, report, complete, cancel], required: true},
@@ -99,5 +99,5 @@
                 {name: qty, label: Quantity, type: decimal, description: "Consume"},
                 {name: good, label: Good, type: decimal}, {name: scrap, label: Scrap, type: decimal}, {name: rework, label: Rework, type: decimal},
                 {name: note, label: Note, type: text, description: "Complete"}],
-       contract: {effect: transactional_action, returns: {type: object}, completion: "What an operator did on the run lands once per event id, in order, moving the run and its stock as that step does, committed with this receipt. Production Operator or Supervisor"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "What an operator did on the run lands once per event id, in order, moving the run and its stock as that step does, committed with this receipt. Production Operator or Supervisor"}}
   list: {columns: [number, workstation, qty, good_qty, status], sort: number desc}

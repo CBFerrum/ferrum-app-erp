@@ -33,6 +33,7 @@
     - {name: ordered_qty, type: decimal, read_only: true, no_copy: true, in_list: true, label: Ordered, description: "On submitted orders, less what they were closed short of"}
 
 - name: SalesAgreement
+  agent: {money: false, decides: false, sends: false}
   label: Sales Agreement
   kind: document
   module: selling
@@ -63,6 +64,7 @@
       condition: "doc.status == 'Open'"
       params: []
       contract:
+        agent: {money: false, destructive: false, decides: false}
         effect: transactional_action
         returns: {type: object, properties: {entity: {type: string, const: SalesOrder}, id: {type: string, format: uuid, x-ferrum-link: SalesOrder}, number: {type: [string, "null"]}}}
         completion: "A draft sales order for what is left of each line, at the agreed prices, naming the agreement, exists for a caller allowed to create one, committed with this receipt"
@@ -73,6 +75,7 @@
       condition: "doc.status == 'Open' || doc.status == 'Fulfilled'"
       params: []
       contract:
+        agent: {money: false, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {status: {type: string}}}
         completion: "The agreement is Closed: no further order can draw on it"
@@ -84,6 +87,7 @@
       condition: "doc.status == 'Closed'"
       params: []
       contract:
+        agent: {money: false, destructive: false, decides: true}
         effect: transactional_action
         returns: {type: object, properties: {status: {type: string}}}
         completion: "Orders can draw on it again: its status is Open or Fulfilled by what is ordered"
@@ -194,6 +198,7 @@
       params:
         - {name: supplier, type: link, to: Supplier, label: Supplier, description: "Only this supplier's lines; empty: every supplier with lines left to order"}
       contract:
+        agent: {money: false, destructive: false, decides: false}
         effect: transactional_action
         returns: {type: object, properties: {orders: {type: array, items: {type: object, properties: {entity: {type: string, const: PurchaseOrder}, id: {type: string, format: uuid, x-ferrum-link: PurchaseOrder}, number: {type: [string, "null"]}, supplier: {type: string, format: uuid}}}}}}
         completion: "A draft purchase order per supplier for the lines the supplier delivers that are not yet ordered, shipped to the customer, exists for a caller allowed to create one, committed with this receipt"

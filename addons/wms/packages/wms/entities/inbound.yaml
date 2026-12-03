@@ -36,14 +36,14 @@
   actions:
     - {name: scan, label: Scan, permission: read,
        params: [{name: scan_id, label: Scan Id, required: true, description: "A repeated scan of this id does nothing"}, {name: code, label: Code Scanned, required: true, description: "A lot, an item's barcode, or its code"}, {name: qty, label: Quantity, type: decimal}, {name: damaged, label: Damaged, type: decimal}],
-       contract: {effect: transactional_action, returns: {type: object}, completion: "What was scanned is received against the shipment once per scan id. Warehouse Operator or Manager"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "What was scanned is received against the shipment once per scan id. Warehouse Operator or Manager"}}
     - {name: note_unknown, label: Note Something Unknown, permission: read,
        params: [{name: description, label: Description, required: true}, {name: qty, label: Quantity, type: decimal, required: true}],
-       contract: {effect: transactional_action, returns: {type: object, properties: {noted: {type: boolean}}}, completion: "Goods that match no line are noted on the shipment for a manager. Warehouse Operator or Manager"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {noted: {type: boolean}}}, completion: "Goods that match no line are noted on the shipment for a manager. Warehouse Operator or Manager"}}
     - {name: close_receipt, label: Close Receiving, permission: read,
        params: [],
-       contract: {effect: transactional_action, returns: {type: object}, completion: "Receiving is closed: what came is received into stock and the differences are listed. Warehouse Manager"}}
+       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "Receiving is closed: what came is received into stock and the differences are listed. Warehouse Manager"}}
     - {name: settle, label: Settle, permission: read,
        params: [{name: note, label: Note}],
-       contract: {effect: transactional_action, returns: {type: object, properties: {settled: {type: boolean}}}, completion: "The shipment's differences are settled with a note. Warehouse Manager"}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {settled: {type: boolean}}}, completion: "The shipment's differences are settled with a note. Warehouse Manager"}}
   list: {columns: [number, supplier, warehouse, expected_on, status], sort: expected_on desc}
