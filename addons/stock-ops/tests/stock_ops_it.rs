@@ -473,6 +473,35 @@ async fn scenario() {
     assert_eq!(t.stock(lc, stores).await, (n("4"), n("400")), "the remaining stock is back at its receipt cost");
     assert_eq!(t.gl("Cost of Goods Sold").await - cogs0, n("600"), "six units sold at 100, as if there had been no voucher");
     assert_eq!(t.gl("Freight and Forwarding").await, Decimal::ZERO);
+
+    // ═════════════ landed_cost_on_a_standard_item_goes_to_variance (erp-11) ═════════════
+    // 10 received at the standard of 10.00: a 20.00 landed cost leaves the stock at 100.00 (I1: quantity x standard) and
+    // is booked to the purchase price variance, once; cancelling the voucher takes it back from the same account.
+    let lc_std = item("LC-STD", json!({"valuation_method": "Standard Cost"})).await;
+    let std_up = t.insert(&t.admin, "StandardCostUpdate", json!({"company": co, "items": [{"item": lc_std.to_string(), "standard_rate": "10"}]})).await;
+    t.submit(&t.admin, "StandardCostUpdate", uid(&std_up)).await;
+    let std_pr = t
+        .insert(&buyer, "PurchaseReceipt", json!({"company": co, "supplier": supplier.to_string(), "items": [{"item": lc_std.to_string(), "qty": "10", "price_list_rate": "10", "warehouse": stores.to_string()}]}))
+        .await;
+    let std_pr_id = uid(&t.submit(&buyer, "PurchaseReceipt", uid(&std_pr)).await);
+    assert_eq!(t.stock(lc_std, stores).await, (n("10"), n("100")), "at standard");
+    let (ppv0, freight0) = (t.gl("Purchase Price Variance").await, t.gl("Freight and Forwarding").await);
+    let std_voucher = t
+        .insert(
+            &buyer,
+            "LandedCostVoucher",
+            json!({"company": co, "receipts": [{"receipt_type": "Purchase Receipt", "purchase_receipt": std_pr_id.to_string()}],
+                   "charges": [{"description": "Freight", "expense_account": freight.to_string(), "amount": "20"}]}),
+        )
+        .await;
+    let std_voucher = uid(&std_voucher);
+    t.submit(&buyer, "LandedCostVoucher", std_voucher).await;
+    assert_eq!(t.stock(lc_std, stores).await, (n("10"), n("100")), "the stock stays at standard: I1");
+    assert_eq!(t.gl("Purchase Price Variance").await - ppv0, n("20"), "the landed cost is a purchase price variance");
+    assert_eq!(t.gl("Freight and Forwarding").await - freight0, n("-20"), "and the freight account is credited by the charge");
+    t.cancel(&buyer, "LandedCostVoucher", std_voucher).await;
+    assert_eq!(t.stock(lc_std, stores).await, (n("10"), n("100")));
+    assert_eq!(t.gl("Purchase Price Variance").await, ppv0, "cancelled: the variance back to the same account");
     // Distribution over two receipt lines.
     let lx = item("LC-X", json!({})).await;
     let pr2 = t
