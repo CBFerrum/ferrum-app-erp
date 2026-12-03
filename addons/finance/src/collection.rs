@@ -505,7 +505,7 @@ impl EventSink for Outcomes {
             let mut tx = k.db.tenant_tx(ev.tenant_id).await?;
             if outbox::first_time(&mut tx, ev.tenant_id, CONSUMER, ev.id).await? {
                 if topic == "method_saved" {
-                    method_saved(&mut tx, &ctx, &ev.payload).await?;
+                    method_saved(k, &mut tx, &ctx, &ev.payload).await?;
                 } else if let Some(intent) = ev.payload.get("intent").and_then(Value::as_str).and_then(|i| i.parse::<Uuid>().ok())
                     && let Some(cid) = collection_of(&mut tx, ev.tenant_id, intent).await?
                 {
@@ -520,17 +520,21 @@ impl EventSink for Outcomes {
 }
 
 /// A new default method (F7): the customer's refused or waiting collections are tried at the next upkeep.
-async fn method_saved(tx: &mut Tx, ctx: &Ctx, payload: &Value) -> Result<()> {
+async fn method_saved(k: &Kernel, tx: &mut Tx, ctx: &Ctx, payload: &Value) -> Result<()> {
     if payload.get("default").and_then(Value::as_bool) != Some(true) {
         return Ok(());
     }
     let Some(customer) = payload.get("customer").and_then(Value::as_str).and_then(|c| c.parse::<Uuid>().ok()) else { return Ok(()) };
-    sqlx::query("update e_collection set next_attempt_on = $3 where tenant_id = $1 and customer = $2 and state in ('Failed', 'Action Required')")
-        .bind(ctx.tenant)
-        .bind(customer)
-        .bind(ctx.today())
-        .execute(&mut **tx)
-        .await?;
+    let waiting: Vec<Uuid> =
+        sqlx::query_scalar("select id from e_collection where tenant_id = $1 and customer = $2 and state in ('Failed', 'Action Required')")
+            .bind(ctx.tenant)
+            .bind(customer)
+            .fetch_all(&mut **tx)
+            .await?;
+    for cid in waiting {
+        k.get_tx(&sys(ctx), tx, "Collection", cid, true).await?;
+        save(k, ctx, tx, cid, json!({"next_attempt_on": ctx.today().to_string()}), None).await?;
+    }
     Ok(())
 }
 
