@@ -124,10 +124,24 @@ pub fn round_as(v: Decimal, precision: u32, rounding: ferrum_calc::Rounding) -> 
     x
 }
 
+/// What [`post_as`] appended: the entry (none when every line netted to nothing) and its merged, rounded totals.
+pub struct Posted {
+    pub entry: Option<Uuid>,
+    pub debit: Decimal,
+    pub credit: Decimal,
+}
+
 /// Appends one balanced journal entry. Returns `None` when every line nets to zero. Lines take
 /// their dimensions' defaults first and are refused a dimension value that is not one, or an
 /// account's required dimension left empty.
-pub async fn post(tx: &mut Tx, ctx: &Ctx, mut entry: Entry, precision: u32) -> Result<Option<Uuid>> {
+pub async fn post(tx: &mut Tx, ctx: &Ctx, entry: Entry, precision: u32) -> Result<Option<Uuid>> {
+    Ok(post_as(tx, ctx, entry, precision, None).await?.entry)
+}
+
+/// [`post`], for a caller whose lines are not ERP's own (`offered`'s `post_entry {merge: true}`): with `offered =
+/// Some(max)`, more than `max` lines after merging, and merged lines that do not balance, are the caller's to hear
+/// (`lines`), not an internal fault.
+pub async fn post_as(tx: &mut Tx, ctx: &Ctx, mut entry: Entry, precision: u32, offered: Option<usize>) -> Result<Posted> {
     // A reversal mirrors what it reverses, whatever the dimensions say now.
     if entry.reversal_of.is_none() {
         crate::dimensions::prepare(tx, ctx, entry.company, &mut entry.lines).await?;
@@ -180,12 +194,20 @@ pub async fn post(tx: &mut Tx, ctx: &Ctx, mut entry: Entry, precision: u32) -> R
         })
         .filter(|l| !l.amount.is_zero())
         .collect();
+    if let Some(max) = offered
+        && lines.len() > max
+    {
+        return Err(Error::field("lines", format!("merges to more than {max} lines")));
+    }
     if lines.is_empty() {
-        return Ok(None);
+        return Ok(Posted { entry: None, debit: Decimal::ZERO, credit: Decimal::ZERO });
     }
     let debit: Decimal = lines.iter().filter(|l| l.amount > Decimal::ZERO).map(|l| l.amount).sum();
     let credit: Decimal = lines.iter().filter(|l| l.amount < Decimal::ZERO).map(|l| -l.amount).sum();
     if debit != credit {
+        if offered.is_some() {
+            return Err(Error::field("lines", format!("debits {debit} and credits {credit} differ: an entry balances")));
+        }
         return Err(Error::Internal(format!("unbalanced posting for {} {}: debit {debit} credit {credit}", entry.source_entity, entry.source_id)));
     }
     let entry_id = Uuid::now_v7();
@@ -243,7 +265,7 @@ pub async fn post(tx: &mut Tx, ctx: &Ctx, mut entry: Entry, precision: u32) -> R
         )
         .await?;
     }
-    Ok(Some(entry_id))
+    Ok(Posted { entry: Some(entry_id), debit, credit })
 }
 
 /// The rule of a journal entry's lines (accounting 0.4.1) for every other caller of [`post`]: a line given in the company's

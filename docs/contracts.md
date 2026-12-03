@@ -55,7 +55,7 @@ characters; `ambiguous` when more than one record answers, nothing when none doe
 
 ## Operations through the gate
 
-Five operations let an app use ERP without compiling against it: it declares them under `uses:` in its package
+Seven operations let an app use ERP without compiling against it: it declares them under `uses:` in its package
 (with the version range of the package that offers them) and calls them with `Kernel::call_tx` in its own
 transaction, with a key of its own for anything that changes something (the platform's docs/app-contract.md, *Using
 another app's operations*). Each is an action on the company (`id` is the company's id) with a contract;
@@ -63,8 +63,10 @@ another app's operations*). Each is an action on the company (`id` is the compan
 
 | Operation | Input (`params`) | Answer |
 |---|---|---|
-| `accounting.company.post_entry` (accounting ^0.4) | `posting_date`, `source_entity` (the app's entity), `source_id` (a record of it), `source_number?`, `memo?`, `lines`: JSON `[{account, debit \| credit, currency?, amount_txn?, exchange_rate?, customer?, supplier?, cost_center?, project?, against_entity?, against_id?, remarks?}]`, 1 to 500; `amount_txn` at most its currency's decimals; a line without `currency` on an account kept in another takes that one's amount at the day's rate (`ledger::post`) | `{entry, debit, credit}` (`entry` null when every line nets to nothing) |
-| `accounting.company.reverse_entries` (accounting ^0.4) | `source_entity`, `source_id`, `on?` (today) | `{reversed}` |
+| `accounting.company.post_entry` (accounting ^0.4; `finance_book`, `merge`, line `item` ^0.4.4) | `posting_date`, `source_entity` (the app's entity), `source_id` (a record of it), `source_number?`, `memo?`, `finance_book?` (a FinanceBook of this workspace: the entry adjusts that book alone, and may carry no customer, no supplier and no Receivable or Payable account), `merge?` (check), `lines`: JSON `[{account, debit \| credit, currency?, amount_txn?, exchange_rate?, customer?, supplier?, cost_center?, project?, item?, against_entity?, against_id?, remarks?}]`, 1 to 500 (each at most the company currency's decimals, debits = credits as given), or with `merge` 1 to 20000 of at most 9 decimals, merged as `ledger::post` merges (account, customer, supplier, cost center, project, against, currency, rate, side), each merged line rounded to the company currency, then required to balance; more than 2000 lines after merging is refused; `amount_txn` at most its currency's decimals; a line without `currency` on an account kept in another takes that one's amount at the day's rate (`ledger::post`) | `{entry, debit, credit}` (`entry` null when every line nets to nothing; with `merge`, the merged rounded totals) |
+| `accounting.company.reverse_entries` (accounting ^0.4; `as_original` ^0.4.4) | `source_entity`, `source_id`, `on?` (today), `as_original?` (each reversal dated like its original, `on` where that period is closed) | `{reversed, on}`: the record's entries in EVERY company that holds one are reversed, each in its original's company, a book's entry back into the same book; nothing left, `{reversed: 0, on}` |
+| `accounting.company.allocate` (accounting ^0.4.4) | `open_item` (an invoice's id, an open item of this company), `payment_entity`, `payment_id` (the caller's settling record), `on`, `amount` (the item's currency and sign, not zero), `base_amount?` (the company's currency; `amount` when empty) | `{base_amount}` taken, for the caller to post; the invoice's outstanding and status follow in the same transaction; refused over what is outstanding ("the allocated amount exceeds what is outstanding on the invoice (or it was cancelled)"); key `alloc:{payment_id}:{open_item}:{on}` |
+| `accounting.company.unallocate` (accounting ^0.4.4) | `payment_entity`, `payment_id`, `posting_date` (the settling record's own) | `{on, items}`: every live settlement the record made reversed once, dated `posting_date` while its period is open, else today; nothing left `{on, items: []}`; then L2 `{as_original: true, on}`; key `unalloc:{payment_id}` |
 | `selling.company.customer_for` (selling ^0.2) | `name`, `email?`, `phone?` | `{customer, created}` |
 | `selling.company.customers_of` (selling ^0.2) | `email` | `{customers}` |
 | `selling.company.price_document` (selling ^0.2) | `document`: JSON of a sales order's fields (a purchase order's with `side: Buying`), its `items` 1 to 500 | `{document}` with prices, taxes and totals |
@@ -89,7 +91,7 @@ another app's operations*). Each is an action on the company (`id` is the compan
 * **Pricing answers as its caller.** `price_document` is a query, so it runs with the caller's own rights: a list
   price typed on an item line is a person's and is dropped, and the item's own price (price list, last purchase or
   standard rate, pricing rules) is used, as on any order that person makes.
-* **Posting is an app's.** `post_entry` and `reverse_entries` run only for an app's call (which runs as the system)
+* **Posting is an app's.** `post_entry`, `reverse_entries`, `allocate` and `unallocate` run only for an app's call (which runs as the system)
   or ERP's own code: a person or an agent asking is refused, and posts journal entries instead. The record must
   exist; every account must be a ledger (not group) account of the company; amounts are the company currency's,
   never with more decimals than it has; debits and credits must be equal to the cent, or nothing is written.

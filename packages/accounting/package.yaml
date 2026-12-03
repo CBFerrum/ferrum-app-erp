@@ -1,5 +1,5 @@
 package: accounting
-version: 0.4.3
+version: 0.4.4
 label: Accounting
 description: Universal journal (append-only, balanced in the database), payments with open-item allocation, period close, financial reports.
 depends: [core, parties, products, project_records]
@@ -73,8 +73,10 @@ overlays:
             - {name: source_id, label: Source Id, required: true, description: "The record's id"}
             - {name: source_number, label: Source Number}
             - {name: memo, label: Memo}
+            - {name: finance_book, label: Finance Book, description: "The id of a Finance Book: the entry adjusts that book alone"}
+            - {name: merge, type: check, label: Merge Lines, description: "Lines sharing account, party, cost center, project, against, currency, rate and side are merged and rounded; up to 20000 lines, each amount up to 9 decimals"}
             - {name: lines, type: text, label: Lines, required: true,
-               description: "JSON: [{account, debit | credit, currency?, amount_txn?, exchange_rate?, customer?, supplier?, cost_center?, project?, against_entity?, against_id?, remarks?}], 1 to 500, balanced"}
+               description: "JSON: [{account, debit | credit, currency?, amount_txn?, exchange_rate?, customer?, supplier?, cost_center?, project?, item?, against_entity?, against_id?, remarks?}], 1 to 500 (20000 with merge), balanced"}
           contract:
             agent: {money: false, destructive: false, decides: true}
             effect: transactional_action
@@ -91,11 +93,46 @@ overlays:
             - {name: source_entity, label: Source Entity, required: true}
             - {name: source_id, label: Source Id, required: true}
             - {name: on, type: date, label: On, description: "The reversals' date; today when empty"}
+            - {name: as_original, type: check, label: Dated Like the Originals, description: "Each reversal takes its original's date; `on` only where that period is closed"}
           contract:
             agent: {money: false, destructive: true, decides: true}
             effect: transactional_action
-            returns: {type: object, properties: {reversed: {type: integer}}}
+            returns: {type: object, properties: {reversed: {type: integer}, on: {type: string, format: date}}}
             completion: "Every entry posted for the record and not reversed yet is reversed, once, committed with this receipt"
+      - op: add_action
+        action:
+          name: allocate
+          label: Settle an Open Item
+          permission: write
+          hidden: true
+          params:
+            - {name: open_item, label: Open Item, required: true, description: "The invoice's id"}
+            - {name: payment_entity, label: Settling Entity, required: true}
+            - {name: payment_id, label: Settling Id, required: true}
+            - {name: on, type: date, label: On, required: true}
+            - {name: amount, type: decimal, label: Amount, required: true, description: "In the item's currency, with the item's sign"}
+            - {name: base_amount, type: decimal, label: Amount in the Company's Currency}
+          contract:
+            agent: {money: false, destructive: false, decides: true}
+            effect: transactional_action
+            returns: {type: object, properties: {base_amount: {type: string}}}
+            completion: "The amount is settled on the open item for the settling record, its invoice shows what is left, committed with this receipt"
+            compensate_with: unallocate
+      - op: add_action
+        action:
+          name: unallocate
+          label: Undo a Record's Settlements
+          permission: write
+          hidden: true
+          params:
+            - {name: payment_entity, label: Settling Entity, required: true}
+            - {name: payment_id, label: Settling Id, required: true}
+            - {name: posting_date, type: date, label: Posting Date, required: true}
+          contract:
+            agent: {money: false, destructive: true, decides: true}
+            effect: transactional_action
+            returns: {type: object, properties: {on: {type: string, format: date}, items: {type: array, items: {type: string, format: uuid}}}}
+            completion: "Every live settlement the record made is reversed once, dated its own day or today when that period is closed, committed with this receipt"
       - {op: add_field, column: true, after: fy_start_month, field: {name: chart_template, type: link, to: ChartTemplate, link_filters: {disabled: false}, label: Chart of Accounts,
           description: "The chart this company's accounts are made from when it is created; empty: the standard chart. It cannot be changed afterwards"}}
       - op: add_action

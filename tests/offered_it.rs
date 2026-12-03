@@ -16,6 +16,8 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
+mod common;
+
 /// The calling app: a record of its own the postings are for, and the operations it declares it uses.
 const CALLER: &str = r#"
 package: caller
@@ -25,6 +27,8 @@ depends: [accounting, selling]
 uses:
   - {capability: accounting.company.post_entry, version: '^0.4'}
   - {capability: accounting.company.reverse_entries, version: '^0.4'}
+  - {capability: accounting.company.allocate, version: '^0.4.4'}
+  - {capability: accounting.company.unallocate, version: '^0.4.4'}
   - {capability: selling.company.customer_for, version: '^0.2'}
   - {capability: selling.company.customers_of, version: '^0.2'}
   - {capability: selling.company.price_document, version: '^0.2'}
@@ -419,4 +423,276 @@ async fn scenario() {
     .await
     .unwrap_err();
     assert!(refused(&e, "decimals"), "a fraction of a cent of USD is refused: {e:?}");
+
+    // ── ERP-L: books, merged lines, reversals dated like their originals, settlements ──
+    let account = |name: &'static str| {
+        let find = find.clone();
+        async move { uid(&find("Account", json!({"company": cid.to_string(), "account_name": name})).await["id"]) }
+    };
+    // The standard chart has no depreciation accounts: an expense against a fixed asset stands for them.
+    let (depreciation, accumulated) = (account("Administrative Expenses").await, account("Plant and Machinery").await);
+    let (cash, sales) = (account("Cash").await, account("Sales").await);
+    let tax_book = uid(&k.insert(&admin, "FinanceBook", obj(json!({"finance_book_name": "Tax"}))).await.unwrap()["id"]);
+    let with_params = |mut inv: Invocation, extra: Value| {
+        inv.input["params"].as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        inv
+    };
+    // Debit less credit on `account`: in the common books (no book), or in `book`'s own entries.
+    let net_on = async |account: Uuid, book: Option<Uuid>| -> Decimal {
+        let mut tx = k.db.tenant_tx(tenant).await.unwrap();
+        sqlx::query_scalar(
+            "select coalesce(sum(debit - credit), 0) from journal_line where tenant_id = $1 and account_id = $2 and finance_book_id is not distinct from $3",
+        )
+        .bind(tenant)
+        .bind(account)
+        .bind(book)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+    };
+
+    // a_book_entry_adjusts_its_book_alone
+    let vb = fresh().await;
+    let common_before = net_on(depreciation, None).await;
+    call(
+        &k,
+        &vault,
+        &admin,
+        with_params(
+            post(json!([{"account": depreciation, "debit": "100.00"}, {"account": accumulated, "credit": "100.00"}]), vb),
+            json!({"finance_book": tax_book}),
+        )
+        .key("book-1"),
+    )
+    .await
+    .expect("a book's entry");
+    assert_eq!(net_on(depreciation, None).await, common_before, "the common trial balance is unchanged");
+    assert_eq!(net_on(depreciation, Some(tax_book)).await, n("100.00"), "the Tax book shows it");
+    let r = call(
+        &k,
+        &vault,
+        &admin,
+        Invocation::new(
+            "accounting.company.reverse_entries",
+            json!({"id": cid.to_string(), "params": {"source_entity": "CallerVoucher", "source_id": vb.to_string()}}),
+        )
+        .key("book-2"),
+    )
+    .await
+    .expect("reversed");
+    assert_eq!(r.result["reversed"], json!(1));
+    assert_eq!(net_on(depreciation, Some(tax_book)).await, n("0"), "put back in the Tax book");
+    assert_eq!(net_on(depreciation, None).await, common_before, "and not in the common books");
+
+    // a_book_entry_refuses_a_party_line (guard: the book check of post_entry)
+    let e = call(
+        &k,
+        &vault,
+        &admin,
+        with_params(
+            post(json!([{"account": receivable, "debit": "10", "customer": globex}, {"account": bank, "credit": "10"}]), vb),
+            json!({"finance_book": tax_book}),
+        )
+        .key("book-3"),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(e, Error::Validation(_)) && format!("{e:?}").contains("account"), "refused on lines[0].account: {e:?}");
+    assert!(refused(&e, "a finance book's entry has no receivable, payable or party line"), "{e:?}");
+
+    // an_unknown_finance_book_is_refused
+    let e = call(&k, &vault, &admin, with_params(post(balanced.clone(), vb), json!({"finance_book": Uuid::now_v7()})).key("book-4")).await.unwrap_err();
+    assert!(refused(&e, "no finance book has this id"), "{e:?}");
+
+    // merge_takes_fine_amounts_and_rounds_the_merged_lines
+    let vm = fresh().await;
+    let third = json!({"account": cash, "debit": "0.333"});
+    let p = call(
+        &k,
+        &vault,
+        &admin,
+        with_params(post(json!([third, third, third, {"account": sales, "credit": "1.00"}]), vm), json!({"merge": true})).key("merge-1"),
+    )
+    .await
+    .expect("merged");
+    assert_eq!((p.result["debit"].clone(), p.result["credit"].clone()), (json!("1.00"), json!("1.00")), "{:?}", p.result);
+    let lines: i64 = {
+        let mut tx = k.db.tenant_tx(tenant).await.unwrap();
+        sqlx::query_scalar("select count(*) from journal_line where tenant_id = $1 and entry_id = $2")
+            .bind(tenant)
+            .bind(uid(&p.result["entry"]))
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap()
+    };
+    assert_eq!((entries(vm).await, lines), (1, 2), "one entry, two lines");
+    let mut many: Vec<Value> = (0..500).map(|_| json!({"account": cash, "debit": "0.01"})).collect();
+    many.push(json!({"account": sales, "credit": "5.00"}));
+    call(&k, &vault, &admin, with_params(post(Value::Array(many.clone()), vm), json!({"merge": true})).key("merge-2")).await.expect("501 lines with merge");
+
+    // merged_lines_that_do_not_balance_are_refused (guard: post_as's balance check for an offered call)
+    let third = json!({"account": cash, "debit": "0.331"});
+    let e = call(
+        &k,
+        &vault,
+        &admin,
+        with_params(post(json!([third, third, third, {"account": sales, "credit": "1.00"}]), vm), json!({"merge": true})).key("merge-3"),
+    )
+    .await
+    .unwrap_err();
+    assert!(refused(&e, "debits 0.99 and credits 1.00 differ: an entry balances"), "{e:?}");
+    assert!(!matches!(e, Error::Internal(_)), "the caller's to hear, not an internal fault: {e:?}");
+
+    // without_merge_501_lines_and_a_third_decimal_are_refused_as_before
+    let e = call(&k, &vault, &admin, post(Value::Array(many), vm).key("merge-4")).await.unwrap_err();
+    assert!(refused(&e, "give 1 to 500 lines"), "{e:?}");
+    let e = call(&k, &vault, &admin, post(json!([{"account": cash, "debit": "0.333"}, {"account": sales, "credit": "0.333"}]), vm).key("merge-5"))
+        .await
+        .unwrap_err();
+    assert!(refused(&e, "has more than the company currency's 2 decimals"), "{e:?}");
+
+    // as_original_dates_reversals_like_their_entries_and_today_in_a_closed_period: A in the fiscal year's second month,
+    // B in its third, then the second month is closed (the first already is).
+    let fy_start = chrono::NaiveDate::parse_from_str(&start, "%Y-%m-%d").unwrap();
+    let month = |m: u32, day: u64| (fy_start.checked_add_months(chrono::Months::new(m)).unwrap() + chrono::Days::new(day)).to_string();
+    let (a_day, b_day) = (month(1, 14), month(2, 9));
+    let vr = fresh().await;
+    let pair = json!([{"account": depreciation, "debit": "10"}, {"account": cash, "credit": "10"}]);
+    call(&k, &vault, &admin, on_day(&a_day, pair.clone(), vr).key("orig-a")).await.expect("entry A");
+    call(&k, &vault, &admin, on_day(&b_day, pair.clone(), vr).key("orig-b")).await.expect("entry B");
+    k.run_action(&admin, "FiscalYear", uid(&year["id"]), "close_period", json!({"period_start": month(1, 0)})).await.expect("close A's month");
+    let as_original = |key: &str| {
+        Invocation::new(
+            "accounting.company.reverse_entries",
+            json!({"id": cid.to_string(), "params": {"source_entity": "CallerVoucher", "source_id": vr.to_string(), "on": today, "as_original": true}}),
+        )
+        .key(key)
+    };
+    let r = call(&k, &vault, &admin, as_original("orig-rev-1")).await.expect("reversed as the originals");
+    assert_eq!((r.result["reversed"].clone(), r.result["on"].clone()), (json!(2), json!(today)));
+    let dates: Vec<(chrono::NaiveDate, Option<Uuid>)> = {
+        let mut tx = k.db.tenant_tx(tenant).await.unwrap();
+        sqlx::query_as("select r.posting_date, r.reversal_of from journal_entry r where r.tenant_id = $1 and r.source_id = $2 and r.reversal_of is not null")
+            .bind(tenant)
+            .bind(vr)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap()
+    };
+    let mut days: Vec<String> = dates.iter().map(|d| d.0.to_string()).collect();
+    days.sort();
+    let mut want = vec![b_day.clone(), today.clone()];
+    want.sort();
+    assert_eq!(days, want, "B on its own day, A on `on` (its month is closed)");
+    let r = call(&k, &vault, &admin, as_original("orig-rev-2")).await.expect("again");
+    assert_eq!((r.result["reversed"].clone(), r.result["on"].clone()), (json!(0), json!(today)));
+
+    // Settlements: a submitted invoice of 100.00 to Globex.
+    let fee = k
+        .insert(&admin, "Item", obj(json!({"item_code": "FEE", "item_name": "Fee", "item_group": group_of_items["id"], "stock_uom": nos["id"], "is_stock_item": false, "standard_rate": "100.00"})))
+        .await
+        .unwrap();
+    let invoice = async || {
+        let d = k
+            .insert(
+                &admin,
+                "SalesInvoice",
+                obj(json!({"company": cid.to_string(), "customer": globex.to_string(), "items": [{"item": fee["id"], "qty": "1"}]})),
+            )
+            .await
+            .unwrap();
+        let d = k.submit(&admin, "SalesInvoice", uid(&d["id"]), None).await.unwrap();
+        assert_eq!(common::dec(&d["grand_total"]), n("100.00"), "{d:?}");
+        uid(&d["id"])
+    };
+    let allocate = |item: Uuid, payer: Uuid, amount: &str, key: &str| {
+        Invocation::new(
+            "accounting.company.allocate",
+            json!({"id": cid.to_string(), "params": {"open_item": item.to_string(), "payment_entity": "CallerVoucher", "payment_id": payer.to_string(),
+                   "on": today, "amount": amount}}),
+        )
+        .key(key)
+    };
+    let outstanding = async |item: Uuid| -> (Decimal, String) {
+        let o: Decimal = {
+            let mut tx = k.db.tenant_tx(tenant).await.unwrap();
+            sqlx::query_scalar("select outstanding from open_item where tenant_id = $1 and id = $2").bind(tenant).bind(item).fetch_one(&mut *tx).await.unwrap()
+        };
+        let d = k.get(&admin, "SalesInvoice", item, false).await.unwrap();
+        (o, d["status"].as_str().unwrap_or_default().to_string())
+    };
+
+    // allocate_settles_and_the_invoice_shows_what_is_left
+    let inv1 = invoice().await;
+    let payer = fresh().await;
+    let a = call(&k, &vault, &admin, allocate(inv1, payer, "40.00", "alloc-1")).await.expect("allocated");
+    assert_eq!(a.result["base_amount"], json!("40.00"));
+    assert_eq!(outstanding(inv1).await, (n("60.00"), "Partly Paid".to_string()));
+    let again = call(&k, &vault, &admin, allocate(inv1, payer, "40.00", "alloc-1")).await.expect("repeat");
+    assert!(again.repeated && again.result == a.result, "{:?}", again.result);
+    assert_eq!(outstanding(inv1).await.0, n("60.00"), "settled once");
+
+    // allocate_refuses_more_than_is_outstanding
+    let e = call(&k, &vault, &admin, allocate(inv1, payer, "61.00", "alloc-2")).await.unwrap_err();
+    assert!(refused(&e, "the allocated amount exceeds what is outstanding on the invoice"), "{e:?}");
+    // allocate_refuses_another_companys_item (guard: the company check of allocate)
+    let e = call(
+        &k,
+        &vault,
+        &admin,
+        Invocation::new(
+            "accounting.company.allocate",
+            json!({"id": other["id"], "params": {"open_item": inv1.to_string(), "payment_entity": "CallerVoucher", "payment_id": payer.to_string(), "on": today, "amount": "1.00"}}),
+        )
+        .key("alloc-3"),
+    )
+    .await
+    .unwrap_err();
+    assert!(refused(&e, "is not an open item of this company"), "{e:?}");
+    assert_eq!(outstanding(inv1).await.0, n("60.00"));
+
+    // two_allocations_of_the_last_amount_make_one (guard: the `for update` in ledger::allocate)
+    let inv2 = invoice().await;
+    let mut first = k.db.tenant_tx(tenant).await.unwrap();
+    k.call_tx(&vault, &admin, &mut first, &allocate(inv2, fresh().await, "100.00", "race-1")).await.expect("the first takes it");
+    let second = {
+        let (k, vault, admin, inv) = (k.clone(), vault.clone(), admin.clone(), allocate(inv2, fresh().await, "100.00", "race-2"));
+        tokio::spawn(async move { call(&k, &vault, &admin, inv).await })
+    };
+    assert!(common::holds_up(&k, &mut first, &second).await, "the second waits on the item's row lock");
+    first.commit().await.unwrap();
+    let e = second.await.unwrap().unwrap_err();
+    assert!(refused(&e, "exceeds what is outstanding"), "{e:?}");
+    assert_eq!(outstanding(inv2).await.0, n("0"));
+
+    // unallocate_dates_by_the_period_and_gives_back_once: settled on a day of the fourth month, which is then closed.
+    let inv3 = invoice().await;
+    let late = fresh().await;
+    let d_day = month(3, 5);
+    let mut on_d = allocate(inv3, late, "100.00", "un-1");
+    on_d.input["params"]["on"] = json!(d_day);
+    call(&k, &vault, &admin, on_d).await.expect("settled");
+    k.run_action(&admin, "FiscalYear", uid(&year["id"]), "close_period", json!({"period_start": month(2, 0)})).await.expect("close the third month");
+    k.run_action(&admin, "FiscalYear", uid(&year["id"]), "close_period", json!({"period_start": month(3, 0)})).await.expect("close the fourth month");
+    let unallocate = |key: &str| {
+        Invocation::new(
+            "accounting.company.unallocate",
+            json!({"id": cid.to_string(), "params": {"payment_entity": "CallerVoucher", "payment_id": late.to_string(), "posting_date": d_day}}),
+        )
+        .key(key)
+    };
+    let u = call(&k, &vault, &admin, unallocate("un-2")).await.expect("unallocated");
+    assert_eq!((u.result["on"].clone(), u.result["items"].clone()), (json!(today), json!([inv3])));
+    assert_eq!(outstanding(inv3).await.0, n("100.00"));
+    let u = call(&k, &vault, &admin, unallocate("un-3")).await.expect("again");
+    assert_eq!(u.result["items"], json!([]), "given back once");
+    assert_eq!(outstanding(inv3).await.0, n("100.00"));
+
+    // a_person_cannot_allocate_or_unallocate (guard: only_apps in both)
+    let manager: Ctx = k.load_ctx(tenant, books, None, "it".into()).await.unwrap();
+    let e = k.invoke(&manager, allocate(inv3, payer, "1.00", "by-hand-1")).await.unwrap_err();
+    assert!(refused(&e, "an app posts to the ledger"), "{e:?}");
+    let e = k.invoke(&manager, unallocate("by-hand-2")).await.unwrap_err();
+    assert!(refused(&e, "an app posts to the ledger"), "{e:?}");
+    assert_eq!(outstanding(inv3).await.0, n("100.00"));
 }

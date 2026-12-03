@@ -39,16 +39,16 @@ fn date_of(params: &Value, k: &str) -> Result<Option<chrono::NaiveDate>> {
     }
 }
 
-/// A list given as JSON text (or, from code, as a list).
-fn list(params: &Value, k: &str) -> Result<Vec<Value>> {
+/// A list given as JSON text (or, from code, as a list), 1 to `max` rows.
+fn list(params: &Value, k: &str, max: usize) -> Result<Vec<Value>> {
     let v = match params.get(k) {
         Some(Value::String(t)) => serde_json::from_str(t).map_err(|e| Error::field(k, format!("is not JSON: {e}")))?,
         Some(v) => v.clone(),
         None => Value::Null,
     };
     match v {
-        Value::Array(a) if !a.is_empty() && a.len() <= MAX_LINES => Ok(a),
-        _ => Err(Error::field(k, format!("give 1 to {MAX_LINES} lines"))),
+        Value::Array(a) if !a.is_empty() && a.len() <= max => Ok(a),
+        _ => Err(Error::field(k, format!("give 1 to {max} lines"))),
     }
 }
 
@@ -59,16 +59,17 @@ fn amount(row: &Value, k: &str, i: usize) -> Result<Decimal> {
     }
 }
 
-/// The record a posting is for: an entity this workspace has, and a record of it that exists.
-async fn source(hc: &mut HookCtx<'_>, params: &Value) -> Result<(String, Uuid)> {
-    let entity = text(params, "source_entity").ok_or_else(|| Error::field("source_entity", "name the entity of the record it is for"))?.to_string();
+/// The record a posting (`source_entity`, `source_id`) or a settlement (`payment_entity`, `payment_id`) is for: an
+/// entity this workspace has, and a record of it that exists.
+async fn source(hc: &mut HookCtx<'_>, params: &Value, entity_key: &str, id_key: &str) -> Result<(String, Uuid)> {
+    let entity = text(params, entity_key).ok_or_else(|| Error::field(entity_key, "name the entity of the record it is for"))?.to_string();
     if hc.ctx.schema.entity(&entity).is_none() {
-        return Err(Error::field("source_entity", format!("{entity} is not an entity of this workspace")));
+        return Err(Error::field(entity_key, format!("{entity} is not an entity of this workspace")));
     }
-    let source = uuid_of(params, "source_id")?.ok_or_else(|| Error::field("source_id", "give the record's id"))?;
+    let source = uuid_of(params, id_key)?.ok_or_else(|| Error::field(id_key, "give the record's id"))?;
     match hc.kernel.get_tx(&sys(hc.ctx), hc.tx, &entity, source, false).await {
         Ok(_) => Ok((entity, source)),
-        Err(Error::NotFound(_)) => Err(Error::field("source_id", format!("no {entity} has this id"))),
+        Err(Error::NotFound(_)) => Err(Error::field(id_key, format!("no {entity} has this id"))),
         Err(e) => Err(e),
     }
 }
@@ -102,24 +103,37 @@ struct Given {
     supplier: Option<Uuid>,
     cost_center: Option<Uuid>,
     project: Option<Uuid>,
+    item: Option<Uuid>,
     against: Option<(String, Uuid)>,
     remarks: Option<String>,
 }
 
-/// `post_entry {posting_date, source_entity, source_id, source_number?, memo?, lines}`: one balanced entry for the
+/// `post_entry {posting_date, source_entity, source_id, source_number?, memo?, finance_book?, merge?, lines}`: one
+/// balanced entry for the
 /// app's record. Each line: `account`, `debit` or `credit` in the company's currency, and as needed `currency`,
 /// `amount_txn` (signed, debit positive, at most its currency's decimals) and `exchange_rate` for another currency (a
 /// line in the company's currency on an account kept in another takes that one's amount at the day's rate:
 /// `ledger::post`), `customer`, `supplier`,
 /// `cost_center`, `project`, `against_entity` with `against_id`, `remarks`. Every id must name a record that is there
 /// (the company's own, for accounts and cost centers): the ledger keeps a line for ever, so it never points at nothing.
+/// `finance_book`: the entry adjusts that book alone, and has no party line. `merge`: up to 20000 lines of up to 9
+/// decimals, merged and rounded as `ledger::post` does, and only then required to balance.
 async fn post_entry(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<Value> {
     only_apps(hc)?;
     let cid = id(doc, "id").ok_or_else(|| Error::internal("company without id"))?;
     let co = company(hc.kernel, hc.ctx, hc.tx, cid).await?;
+    let merge = params.get("merge") == Some(&Value::Bool(true));
+    let max = if merge { 20000 } else { MAX_LINES };
+    let book = uuid_of(params, "finance_book")?;
+    if let Some(b) = book {
+        let table = hc.ctx.schema.entity("FinanceBook").map(|e| e.table.clone()).ok_or_else(|| Error::internal("FinanceBook is not installed"))?;
+        if existing(hc, &table, &BTreeSet::from([b]), None).await?.is_empty() {
+            return Err(Error::field("finance_book", "no finance book has this id"));
+        }
+    }
     let on = date_of(params, "posting_date")?.ok_or_else(|| Error::field("posting_date", "is required"))?;
-    let (entity, source_id) = source(hc, params).await?;
-    let rows = list(params, "lines")?;
+    let (entity, source_id) = source(hc, params, "source_entity", "source_id").await?;
+    let rows = list(params, "lines", max)?;
     // The lines as given, each id read.
     let mut given = Vec::with_capacity(rows.len());
     for (i, row) in rows.iter().enumerate() {
@@ -133,7 +147,11 @@ async fn post_entry(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<V
         if dr < Decimal::ZERO || cr < Decimal::ZERO || (!dr.is_zero() && !cr.is_zero()) {
             return Err(bad("debit", "give a debit or a credit, not below zero"));
         }
-        if dr.round_dp(co.precision) != dr || cr.round_dp(co.precision) != cr {
+        if merge {
+            if dr.normalize().scale() > 9 || cr.normalize().scale() > 9 {
+                return Err(bad("debit", "has more than 9 decimals"));
+            }
+        } else if dr.round_dp(co.precision) != dr || cr.round_dp(co.precision) != cr {
             return Err(bad("debit", &format!("has more than the company currency's {} decimals", co.precision)));
         }
         let txn = match row.get("currency").and_then(Value::as_str).filter(|c| !c.is_empty() && *c != co.currency_code) {
@@ -179,6 +197,7 @@ async fn post_entry(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<V
             supplier,
             cost_center: link("cost_center")?,
             project: link("project")?,
+            item: link("item")?,
             against,
             remarks: row.get("remarks").and_then(Value::as_str).filter(|r| !r.is_empty()).map(|r| r.chars().take(1000).collect()),
         });
@@ -199,6 +218,7 @@ async fn post_entry(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<V
     let customers = existing(hc, "e_customer", &ids(|g| g.customer), None).await?;
     let suppliers = existing(hc, "e_supplier", &ids(|g| g.supplier), None).await?;
     let projects = existing(hc, "e_project", &ids(|g| g.project), None).await?;
+    let items = existing(hc, "e_item", &ids(|g| g.item), None).await?;
     let cost_centers = existing(hc, "e_cost_center", &ids(|g| g.cost_center), Some(cid)).await?;
     let mut against_found: HashSet<(String, Uuid)> = HashSet::new();
     let entities: BTreeSet<String> = given.iter().filter_map(|g| g.against.as_ref().map(|a| a.0.clone())).collect();
@@ -217,6 +237,11 @@ async fn post_entry(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<V
         match types.get(&g.account) {
             None => bad("account", "is not a ledger account of this company"),
             Some(typ) => {
+                // A book's entry adjusts that book alone: a party's balance is the same in every book
+                // (the journal entry's rule, `accounting.rs`).
+                if book.is_some() && (g.customer.is_some() || g.supplier.is_some() || typ == "Receivable" || typ == "Payable") {
+                    bad("account", "a finance book's entry has no receivable, payable or party line");
+                }
                 // The journal entry's rule: a receivable or payable line needs its party.
                 let party = g.customer.map(|_| "Customer").or(g.supplier.map(|_| "Supplier"));
                 if party.is_none()
@@ -235,6 +260,9 @@ async fn post_entry(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<V
         if g.project.is_some_and(|c| !projects.contains(&c)) {
             bad("project", "is not a project of this workspace");
         }
+        if g.item.is_some_and(|c| !items.contains(&c)) {
+            bad("item", "is not an item of this workspace");
+        }
         if g.cost_center.is_some_and(|c| !cost_centers.contains(&c)) {
             bad("cost_center", "is not a cost center of this company (nor a group)");
         }
@@ -247,7 +275,7 @@ async fn post_entry(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<V
         if let Some((txn, cur, rate)) = &g.txn {
             l = l.txn(*txn, cur, *rate);
         }
-        l = l.customer(g.customer).supplier(g.supplier).cost_center(g.cost_center).project(g.project);
+        l = l.customer(g.customer).supplier(g.supplier).cost_center(g.cost_center).project(g.project).item(g.item);
         if let Some((e, a)) = &g.against {
             l = l.against(e, *a);
         }
@@ -259,28 +287,81 @@ async fn post_entry(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<V
     if !errors.is_empty() {
         return Err(Error::Validation(errors));
     }
-    if debit != credit {
-        return Err(Error::field("lines", format!("debits {debit} and credits {credit} differ: an entry balances")));
-    }
     let entry = Entry {
         memo: text(params, "memo").map(|m| m.chars().take(1000).collect()),
         lines,
+        finance_book: book,
         ..Entry::new(cid, on, &entity, source_id, text(params, "source_number").map(str::to_string))
     };
+    if merge {
+        // Balanced once merged and rounded: `post_as` says so on `lines` when not.
+        let p = ledger::post_as(hc.tx, hc.ctx, entry, co.precision, Some(2000)).await?;
+        return Ok(json!({"entry": p.entry, "debit": p.debit.to_string(), "credit": p.credit.to_string()}));
+    }
+    if debit != credit {
+        return Err(Error::field("lines", format!("debits {debit} and credits {credit} differ: an entry balances")));
+    }
     let posted = ledger::post(hc.tx, hc.ctx, entry, co.precision).await?;
     Ok(json!({"entry": posted, "debit": debit.to_string(), "credit": credit.to_string()}))
 }
 
-/// `reverse_entries {source_entity, source_id, on?}`: every entry posted for the record and not reversed yet,
-/// reversed on `on` (today when empty), once.
+/// `reverse_entries {source_entity, source_id, on?, as_original?}`: every entry posted for the record and not reversed
+/// yet, in every company that holds one (each in its original's company, a book's entry into the same book), reversed
+/// on `on` (today when empty), or with `as_original` on its original's date (`on` where that period is closed), once;
+/// nothing left, `{reversed: 0, on}`.
 async fn reverse_entries(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<Value> {
     only_apps(hc)?;
     let cid = id(doc, "id").ok_or_else(|| Error::internal("company without id"))?;
     let co = company(hc.kernel, hc.ctx, hc.tx, cid).await?;
-    let (entity, source_id) = source(hc, params).await?;
+    let (entity, source_id) = source(hc, params, "source_entity", "source_id").await?;
     let on = date_of(params, "on")?.unwrap_or_else(|| hc.ctx.today());
-    let reversed = ledger::reverse_on(hc.tx, hc.ctx, &entity, source_id, on, co.precision).await?;
-    Ok(json!({"reversed": reversed}))
+    let reversed = if params.get("as_original") == Some(&Value::Bool(true)) {
+        ledger::reverse(hc.tx, hc.ctx, &entity, source_id, on, co.precision).await?
+    } else {
+        ledger::reverse_on(hc.tx, hc.ctx, &entity, source_id, on, co.precision).await?
+    };
+    Ok(json!({"reversed": reversed, "on": on}))
+}
+
+/// `allocate {open_item, payment_entity, payment_id, on, amount, base_amount?}`: `amount` (the item's currency and
+/// sign) of one of the company's open items settled for the caller's record, under the item's row lock
+/// (`ledger::allocate`'s `for update`); answers the company-currency amount taken, for the caller to post.
+async fn allocate(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<Value> {
+    only_apps(hc)?;
+    let cid = id(doc, "id").ok_or_else(|| Error::internal("company without id"))?;
+    let (entity, pid) = source(hc, params, "payment_entity", "payment_id").await?;
+    let on = date_of(params, "on")?.ok_or_else(|| Error::field("on", "is required"))?;
+    let item = uuid_of(params, "open_item")?.ok_or_else(|| Error::field("open_item", "is required"))?;
+    let ours: Option<i32> = sqlx::query_scalar("select 1 from open_item where tenant_id = $1 and id = $2 and company_id = $3")
+        .bind(hc.ctx.tenant)
+        .bind(item)
+        .bind(cid)
+        .fetch_optional(&mut **hc.tx)
+        .await?;
+    if ours.is_none() {
+        return Err(Error::field("open_item", "is not an open item of this company"));
+    }
+    let decimal = |k: &str| match params.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(t)) if t.trim().is_empty() => Ok(None),
+        Some(v) => ferrum_kernel::value::parse_decimal(v).map(Some).map_err(|m| Error::field(k, m)),
+    };
+    let amount = decimal("amount")?.filter(|a| !a.is_zero()).ok_or_else(|| Error::field("amount", "is required, not zero"))?;
+    let base = decimal("base_amount")?.unwrap_or(amount);
+    let taken = ledger::allocate(hc.kernel, hc.tx, hc.ctx, cid, item, &entity, pid, on, amount, base).await?;
+    Ok(json!({"base_amount": taken.to_string()}))
+}
+
+/// `unallocate {payment_entity, payment_id, posting_date}`: every live settlement the record made reversed once,
+/// dated `posting_date` while its period is open, else today (`ledger::reversal_point`'s rule).
+async fn unallocate(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<Value> {
+    only_apps(hc)?;
+    let cid = id(doc, "id").ok_or_else(|| Error::internal("company without id"))?;
+    let (entity, pid) = source(hc, params, "payment_entity", "payment_id").await?;
+    let posting_date = date_of(params, "posting_date")?.ok_or_else(|| Error::field("posting_date", "is required"))?;
+    let on = if ledger::period_open(hc.tx, hc.ctx.tenant, cid, posting_date).await? { posting_date } else { hc.ctx.today() };
+    let items = ledger::unallocate(hc.kernel, hc.tx, hc.ctx, &entity, pid, on).await?;
+    Ok(json!({"on": on, "items": items}))
 }
 
 /// The company's operations of the accounting package.
@@ -292,6 +373,8 @@ impl DocHook for LedgerOps {
         match name {
             "post_entry" => post_entry(hc, doc, params).await.map(Some),
             "reverse_entries" => reverse_entries(hc, doc, params).await.map(Some),
+            "allocate" => allocate(hc, doc, params).await.map(Some),
+            "unallocate" => unallocate(hc, doc, params).await.map(Some),
             _ => Ok(None),
         }
     }
@@ -406,7 +489,7 @@ fn reference(params: &Value) -> Result<Value> {
 
 /// The `lines` rows, each `qty` a number above zero (named `lines[i].qty` when not).
 fn lines(params: &Value) -> Result<Vec<Value>> {
-    let rows = list(params, "lines")?;
+    let rows = list(params, "lines", MAX_LINES)?;
     for (i, row) in rows.iter().enumerate() {
         let qty = amount(row, "qty", i)?;
         if qty <= Decimal::ZERO {
@@ -541,7 +624,7 @@ async fn stock_available(hc: &mut HookCtx<'_>, cid: Uuid, params: &Value) -> Res
     let me = acting(hc);
     may(hc, "StockEntry", Action::Read)?;
     let mut out = Vec::new();
-    for (i, l) in list(params, "lines")?.iter().enumerate() {
+    for (i, l) in list(params, "lines", MAX_LINES)?.iter().enumerate() {
         let named = |k: &str| uuid_of(l, k).ok().flatten().ok_or_else(|| Error::Validation(vec![FieldError::new(k, "is required").in_row("lines", i)]));
         let (item, warehouse) = (named("item")?, named("warehouse")?);
         let wh = hc.kernel.get_tx(&me, hc.tx, "Warehouse", warehouse, false).await.map_err(|e| match e {
