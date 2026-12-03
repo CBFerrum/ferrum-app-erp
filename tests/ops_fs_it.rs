@@ -389,8 +389,11 @@ async fn scenario() {
     assert_eq!(drafts, n("1"), "one draft per key");
 
     // ── a caller who may not read the customer is refused ──
-    for rule in [json!({"entity": "Customer", "read": true, "if_owner": true}), json!({"entity": "SalesInvoice", "read": true, "create": true, "write": true})]
-    {
+    for rule in [
+        json!({"entity": "Customer", "read": true, "if_owner": true}),
+        json!({"entity": "SalesInvoice", "read": true, "create": true, "write": true}),
+        json!({"entity": "Company", "read": true}),
+    ] {
         let p: ferrum_meta::types::PermissionDef = serde_json::from_value(rule).unwrap();
         k.set_role_permission(&admin, "Own Customers", &p).await.expect("role");
     }

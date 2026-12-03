@@ -371,7 +371,8 @@ async fn scenario() {
         t.api_as(&operator, "POST", &path, json!({"scan_id": Uuid::now_v7(), "code": lot, "qty": 10})).await.expect("milk");
     }
     t.api_as(&operator, "POST", &format!("/inbound/{asn}/unknown"), json!({"description": "A pallet with no label", "qty": 1})).await.expect("noted");
-    assert!(matches!(t.api_as(&operator, "POST", &format!("/inbound/{asn}/close"), Value::Null).await, Err(Error::Forbidden(_))));
+    let refused = t.api_as(&operator, "POST", &format!("/inbound/{asn}/close"), Value::Null).await;
+    assert!(matches!(refused, Err(Error::Forbidden(_))), "an operator does not close a receipt: {refused:?}");
     let closed = t.api_as(&manager, "POST", &format!("/inbound/{asn}/close"), Value::Null).await.expect("closed");
     assert_eq!(closed["status"], json!("Discrepancy"), "the unknown pallet is still somebody's to sort out");
     assert_eq!(t.on_books(bolt).await, n("100"), "ERP received it, damaged included: it is here");
