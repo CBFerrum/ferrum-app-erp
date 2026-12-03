@@ -19,6 +19,10 @@ const PORTALS: Record<string, { back: string; pages: RouteObject[] }> = {
       { path: ":id", lazy: () => import("./Invoices").then((m) => ({ Component: m.PortalInvoice })) },
     ],
   },
+  "portal/subscriptions": {
+    get back() { return t("Go to your subscriptions"); },
+    pages: [{ index: true, lazy: () => import("./Subscriptions").then((m) => ({ Component: m.PortalSubscriptions })) }],
+  },
   "portal/orders": {
     get back() { return t("Go to your orders"); },
     pages: [

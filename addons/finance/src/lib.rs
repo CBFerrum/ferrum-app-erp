@@ -18,6 +18,7 @@ mod closing;
 mod common;
 mod dunning;
 pub mod payment_run;
+mod portal;
 mod reports;
 mod revaluation;
 mod revenue;
@@ -96,6 +97,8 @@ async fn installed(tx: &mut ferrum_kernel::Tx) -> ferrum_kernel::Result<bool> {
 
 pub fn register(h: &mut HookRegistry) {
     h.add_personal_held(Arc::new(FinancePersonal));
+    // "Your subscriptions" on the workspace's portal.
+    h.add_site("finance", Arc::new(portal::FinancePortal));
     let schedule = Arc::new(terms::ScheduleHook);
     h.register("MonthlyDistribution", Arc::new(budget::DistributionHook))
         .register("Budget", Arc::new(budget::BudgetHook))

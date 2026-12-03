@@ -76,3 +76,4 @@ contributes:
   shell.portal:
     - {id: invoices, title: Your invoices, description: What you were billed and what is still to pay, entity: SalesInvoice, open: "{id}"}
     - {id: orders, title: Your orders, description: What was ordered from you and what you are still owed, entity: PurchaseOrder, open: "{id}"}
+    - {id: subscriptions, title: Your subscriptions, description: What you subscribe to and changing it, entity: Subscription, open: "{id}"}
