@@ -233,7 +233,7 @@ mod tests {
         // 2·5 + 0·4 + 1·3 + 2·2 + 3·7 + 4·6 + 5·5 + 6·4 + 7·3 + 8·2 = 148; 148 mod 11 = 5; 11 − 5 = 6.
         assert_eq!(ar.number.normal("20-12345678-6").as_deref(), Some("20123456786"));
         assert_eq!(ar.number.normal("30-71234567-1").as_deref(), Some("30712345671"));
-        assert_eq!(ar.number.normal("20-00000000-1"), None, "a remainder of 1 gives no digit");
+        assert_eq!(ar.number.normal("20-00000001-1"), None, "2·5 + 1·2 = 12, a remainder of 1, gives no digit");
     }
 
     #[test]

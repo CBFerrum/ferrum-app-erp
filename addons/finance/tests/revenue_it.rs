@@ -10,7 +10,6 @@ use common::*;
 use ferrum_kernel::Error;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 #[test]
 fn revenue_contracts() {
@@ -70,13 +69,14 @@ async fn scenario() {
     let inv = uid(&t.post("SalesInvoice", invoice(&acme, "1200", json!(rc.to_string()))).await);
     assert_eq!((gl(&t, &sales).await, -gl(&t, &liability).await), (income, n("1200")), "billing is not revenue");
     check(&t, &liability, &asset, "billed 1,200").await;
+    // Satisfying the licence recognises the contract through that day: the licence and the support earned so far.
+    let support = ferrum_app_erp::deferred::earned(n("400"), start, end, yesterday, 2);
     let done = t.action("RevenueContract", rc, "satisfy", json!({"line": 1, "on": yesterday.to_string()})).await.expect("licence delivered");
-    assert_eq!(dec(&done["recognised"]), n("800"));
+    assert_eq!(dec(&done["recognised"]), n("800") + support);
     let twice = t.action("RevenueContract", rc, "satisfy", json!({"line": 1})).await;
     assert!(twice.is_err_and(|e| e.contains("already")), "an obligation is satisfied once");
-    let support = ferrum_app_erp::deferred::earned(n("400"), start, end, yesterday, 2);
     let ran = t.action("RevenueContract", rc, "recognise", json!({})).await.expect("recognised");
-    assert_eq!(dec(&ran["recognised"]), support, "{ran}");
+    assert_eq!(dec(&ran["recognised"]), Decimal::ZERO, "nothing more through yesterday: {ran}");
     assert_eq!(gl(&t, &sales).await - income, n("800") + support);
     check(&t, &liability, &asset, "licence and support recognised").await;
 
