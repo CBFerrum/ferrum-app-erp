@@ -3,12 +3,12 @@
 // read only, with the person's own rights); the preview shows its rows, and the accounts no row takes as a warning.
 
 import { useQuery } from "@tanstack/react-query";
-import { Route, Routes, useParams, useSearchParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { ApiError, api, docPath, errorMessage, isolate, t, todayIso } from "@ferrum/client";
 import { Alert, Button, StatePanel } from "@ferrum/kit";
-import { FormView, LinkInput, useMe } from "@ferrum/records";
+import { LinkInput, useMe } from "@ferrum/records";
 import { Ctl } from "./chrome";
-import { Gate } from "./desk";
+import { Gate, RecordForm } from "./desk";
 import { show } from "./money";
 import { Loading, LoadFailed } from "./states";
 import { type Column, fiscalYearStart, type Row } from "./statements";
@@ -40,10 +40,7 @@ function Both() {
   return (
     <div className="erp-two">
       <section aria-label={t("Layout")}>
-        {/* The generic form reads its record from the address, as at /f/<entity>/<id>. */}
-        <Routes location={{ pathname: `/f/FinancialReport/${id}` }}>
-          <Route path="/f/:entity/:id" element={<FormView />} />
-        </Routes>
+        <RecordForm entity="FinancialReport" id={id} />
       </section>
       <Preview id={id} />
     </div>

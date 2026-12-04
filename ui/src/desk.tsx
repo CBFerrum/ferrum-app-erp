@@ -4,14 +4,25 @@
 // is installed and only to people who can read what it works on.
 
 import type { ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, Route, Routes, useResolvedPath } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api, docPath, isolate, newKey, t } from "@ferrum/client";
 import { StatePanel } from "@ferrum/kit";
-import { can, useMe, useMetaIndex, type Perms } from "@ferrum/records";
+import { can, FormView, useMe, useMetaIndex, type Perms } from "@ferrum/records";
 import { Loading } from "./states";
 
 export { newKey };
+
+/** A record's generic form inside its desk at /e/<entity>/:id: the form reads its entity and id from the address, which
+ *  names no entity there, so it is given one below the desk's own. */
+export function RecordForm({ entity, id }: { entity: string; id: string }) {
+  const base = useResolvedPath(".").pathname.replace(/\/$/, "");
+  return (
+    <Routes location={{ pathname: `${base}/${entity}/${id}` }}>
+      <Route path=":entity/:id" element={<FormView />} />
+    </Routes>
+  );
+}
 
 /** What the person may do with an entity; `known` is false until the metadata is in, `installed` false when no package serves it. */
 export function useRights(entity: string): { known: boolean; installed: boolean; perms: Perms | undefined; may: (k: "read" | "write" | "create" | "submit" | "cancel") => boolean } {

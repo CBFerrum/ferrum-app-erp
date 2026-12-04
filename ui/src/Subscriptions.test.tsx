@@ -41,8 +41,8 @@ describe("your subscriptions", () => {
 
   it("shows_empty_error_and_unavailable", () => {
     expect(text(html(<SubscriptionsView subs={[]} />))).toContain("You have no subscriptions");
-    expect(text(html(<SubscriptionsView error={new ApiError(404, "not found")} />))).toContain("Not available");
-    expect(text(html(<SubscriptionsView error={new ApiError(500, "it broke")} onRetry={() => {}} />))).not.toContain("You have no subscriptions");
+    expect(text(html(<SubscriptionsView error={new ApiError(404, "not_found", "not found")} />))).toContain("Not available");
+    expect(text(html(<SubscriptionsView error={new ApiError(500, "internal", "it broke")} onRetry={() => {}} />))).not.toContain("You have no subscriptions");
     expect(html(<SubscriptionsView loading />)).toContain("Loading your subscriptions");
   });
 

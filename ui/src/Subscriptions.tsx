@@ -8,8 +8,8 @@ import { useParams } from "react-router";
 import { api, ApiError, docPath, errorMessage, formatDate, isolate, newKey, t } from "@ferrum/client";
 import { Alert, Badge, Button, confirmDialog, Field, StatePanel, toast, useShellTitle, type Tone } from "@ferrum/kit";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@ferrum/kit/primitives";
-import { FormView, LinkInput } from "@ferrum/records";
-import { act, amountInput, blank } from "./desk";
+import { LinkInput } from "@ferrum/records";
+import { act, amountInput, blank, RecordForm } from "./desk";
 import { Loading, LoadFailed } from "./states";
 
 export interface PlanRow {
@@ -100,7 +100,7 @@ export function PlanPicker({ sub, portal = false, send, onDone }: { sub: Subscri
     setRefused(null);
     try {
       await send({ plans: planBody(rows, !portal), when }, key);
-      toast.success(when === "Now" ? t("Plans changed") : t("The plans change from the next period"));
+      toast(when === "Now" ? t("Plans changed") : t("The plans change from the next period"), "success");
       onDone();
     } catch (e) {
       setRefused(errorMessage(e));
@@ -160,7 +160,7 @@ export function PlanPicker({ sub, portal = false, send, onDone }: { sub: Subscri
                   <option value="Next Period">{t("Next period")}</option>
                 </select>
               </Field>
-            {refused && <Alert tone="danger">{refused}</Alert>}
+            {refused && <Alert tone="error">{refused}</Alert>}
             <Button type="submit" disabled={busy || !rows.some((r) => r.plan)}>
               {t("Change")}
             </Button>
@@ -192,7 +192,7 @@ export function SubscriptionDesk() {
           )
         )}
       </div>
-      <FormView />
+      <RecordForm entity="Subscription" id={id} />
       {open && sub.data && (
         <ChangePlans
           sub={sub.data}
@@ -246,7 +246,7 @@ export function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; 
     setRefused(null);
     try {
       await portalAct(sub.id, action, body, newKey());
-      toast.success(t("Done"));
+      toast(t("Done"), "success");
       onChanged();
     } catch (e) {
       setRefused(errorMessage(e));
@@ -280,13 +280,13 @@ export function SubscriptionCard({ sub, onChanged }: { sub: PortalSubscription; 
       {sub.pending_from && <p>{t("Plans change on {date}", { date: formatDate(sub.pending_from) })}</p>}
       {sub.paused_from && <p>{sub.resume_on ? t("Paused until {date}", { date: formatDate(sub.resume_on) }) : t("Paused from {date}", { date: formatDate(sub.paused_from) })}</p>}
       {sub.payment && (
-        <Alert tone={sub.payment.state === "Action Required" ? "warning" : "danger"}>
+        <Alert tone={sub.payment.state === "Action Required" ? "warning" : "error"}>
           {sub.payment.state === "Action Required" ? t("Your bank asks you to confirm the payment.") : t("Your payment was refused.")}
           {sub.payment.reason ? ` ${isolate(sub.payment.reason)}` : ""}
           {sub.payment.next_try ? ` ${t("Next try on {date}", { date: formatDate(sub.payment.next_try) })}` : ""}
         </Alert>
       )}
-      {refused && <Alert tone="danger">{refused}</Alert>}
+      {refused && <Alert tone="error">{refused}</Alert>}
       {live && (sub.payment || sub.can_update_method) && (
         <div className="erp-actions">
           {sub.payment && <Button onClick={() => void run("pay")}>{t("Pay now")}</Button>}
