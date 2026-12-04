@@ -520,11 +520,15 @@ impl EventSink for Outcomes {
 }
 
 /// A new default method (F7): the customer's refused or waiting collections are tried at the next upkeep.
+/// The event is a hint: the method is read back from Payments, and only an active default method counts, for its own
+/// customer.
 async fn method_saved(k: &Kernel, tx: &mut Tx, ctx: &Ctx, payload: &Value) -> Result<()> {
-    if payload.get("default").and_then(Value::as_bool) != Some(true) {
+    let Some(method) = payload.get("method").and_then(Value::as_str) else { return Ok(()) };
+    let filters = json!([["id", "=", method], ["status", "=", "Active"], ["is_default", "=", true]]);
+    let found = listed(&call(k, ctx, tx, LIST, json!({"filters": filters, "limit": 1}), None).await?);
+    let Some(customer) = found.first().and_then(|m| m.get("customer")).and_then(Value::as_str).and_then(|c| c.parse::<Uuid>().ok()) else {
         return Ok(());
-    }
-    let Some(customer) = payload.get("customer").and_then(Value::as_str).and_then(|c| c.parse::<Uuid>().ok()) else { return Ok(()) };
+    };
     let waiting: Vec<Uuid> =
         sqlx::query_scalar("select id from e_collection where tenant_id = $1 and customer = $2 and state in ('Failed', 'Action Required')")
             .bind(ctx.tenant)

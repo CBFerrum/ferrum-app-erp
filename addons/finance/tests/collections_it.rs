@@ -293,18 +293,22 @@ async fn scenario() {
     s.upkeep().await;
     s.events().await;
     assert_ne!(s.get(col9).await["next_attempt_on"], json!(today.to_string()));
-    let mut tx = t.k.db.tenant_tx(admin.tenant).await.unwrap();
-    ferrum_kernel::outbox::enqueue(
-        &mut tx,
-        admin.tenant,
-        "payments.method_saved",
-        None,
-        None,
-        json!({"method": Uuid::now_v7(), "customer": c9, "default": true}),
-    )
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    let saved = |method: Uuid| {
+        let (t, c9, tenant) = (&t, c9.clone(), admin.tenant);
+        async move {
+            let mut tx = t.k.db.tenant_tx(tenant).await.unwrap();
+            ferrum_kernel::outbox::enqueue(&mut tx, tenant, "payments.method_saved", None, None, json!({"method": method, "customer": c9, "default": true}))
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    // review 14: an event naming a method Payments does not have changes nothing; the method read back does
+    saved(Uuid::now_v7()).await;
+    s.events().await;
+    assert_ne!(s.get(col9).await["next_attempt_on"], json!(today.to_string()), "the payload alone is not believed");
+    let method: Uuid = t.sql::<(Uuid,)>("select id from e_payment_method where customer = $1 and is_default", c9.parse().unwrap()).await[0].0;
+    saved(method).await;
     s.events().await;
     assert_eq!(s.get(col9).await["next_attempt_on"], json!(today.to_string()));
 
