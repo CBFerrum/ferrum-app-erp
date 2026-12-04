@@ -285,7 +285,9 @@ async fn scenario() {
     s.t.submit("DeliveryNote", back).await;
     assert_eq!(s.stock(ret, stores).await, (n("2"), n("24")), "one unit back at the new standard");
     assert_eq!(s.gl("Stock In Hand").await - stock0, n("12"), "stock up by 12.00, not the 10.00 it left at");
-    assert_eq!(s.gl("Cost of Goods Sold").await - cogs0, n("-12"), "and cost of sales down by the same");
+    // The return takes back the cost the sale booked (10.00); the 2.00 the standard adds is the variance, by the
+    // engine's one rule (packets/erp-11/BRIEF.md section 2: returns at an old cost fall under it).
+    assert_eq!(s.gl("Cost of Goods Sold").await - cogs0, n("-10"), "cost of sales down by what the sale took");
     s.check("returned at 12").await;
 
     // ── Moving average is untouched: no standard row, no difference ──

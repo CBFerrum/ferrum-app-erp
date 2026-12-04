@@ -1820,9 +1820,23 @@ async fn held_for(k: &Kernel, ctx: &Ctx, tx: &mut Tx, account: Uuid, customer: O
     Ok((acc, kd))
 }
 
+/// For an outside person, an account they do not hold is not found, before anything of the document is said.
+async fn outside_holds(k: &Kernel, ctx: &Ctx, tx: &mut Tx, account: Uuid) -> Result<()> {
+    if !ctx.outside {
+        return Ok(());
+    }
+    let holder = current(ctx, tx, account).await?.holder;
+    let mine = crate::portal::customers_of(k, &sys(ctx), tx, &ctx.email.clone()).await?;
+    if holder.is_none_or(|h| !mine.contains(&h)) {
+        return Err(Error::NotFound("stored value account".into()));
+    }
+    Ok(())
+}
+
 /// `redeem_held {invoice, amount?, units?}`: the account's holder's invoice paid from it without a code, under the
 /// account's row lock (taken first, so two redemptions of its last unit make one).
 async fn redeem_held(k: &Kernel, ctx: &Ctx, tx: &mut Tx, account: Uuid, params: &Value) -> Result<Value> {
+    outside_holds(k, ctx, tx, account).await?;
     let invoice = uuid_param(params, "invoice")?.ok_or_else(|| Error::field("invoice", "is required"))?;
     let inv = get(k, ctx, tx, "SalesInvoice", invoice).await?;
     if inv.get("docstatus").and_then(Value::as_i64) != Some(1) || b(&inv, "is_return") || d(&inv, "outstanding_amount") <= Decimal::ZERO {
@@ -1845,6 +1859,7 @@ async fn redeem_held(k: &Kernel, ctx: &Ctx, tx: &mut Tx, account: Uuid, params: 
 
 /// `refund_held {credit_note, amount?, units?}`: the holder's credit note given back onto the account.
 async fn refund_held(k: &Kernel, ctx: &Ctx, tx: &mut Tx, account: Uuid, params: &Value) -> Result<Value> {
+    outside_holds(k, ctx, tx, account).await?;
     let note = uuid_param(params, "credit_note")?.ok_or_else(|| Error::field("credit_note", "is required"))?;
     let cn = get(k, ctx, tx, "SalesInvoice", note).await?;
     if cn.get("docstatus").and_then(Value::as_i64) != Some(1) || !b(&cn, "is_return") || d(&cn, "outstanding_amount") >= Decimal::ZERO {

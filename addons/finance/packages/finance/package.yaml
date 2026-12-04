@@ -290,7 +290,7 @@ studio:
              direction: Lower is better, sharing: roles, roles: [{role: Accounts Manager}, {role: Accounts User}]}
   - entity: DashboardChart
     name: Finance revenue by month
-    record: {module: finance, chart_type: bar, source: query, x_field: posting_date, y_fields: ["sum(base_net_total)"],
+    record: {module: finance, chart_type: bar, source: query, x_field: "month(posting_date)", y_fields: ["sum(base_net_total)"],
              spec: {entity: SalesInvoice, filters: [[docstatus, "=", 1]], measures: [{fn: sum, field: base_net_total}],
                     time_series: {field: posting_date, bucket: month, from: start_of_year-1y, to: today, fill_zero: true}},
              sharing: roles, roles: [{role: Accounts Manager}, {role: Accounts User}]}

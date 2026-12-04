@@ -624,7 +624,9 @@ async fn scenario() {
         assert!(says(&e, "Forbidden") || matches!(e, Error::Forbidden(_)), "a reader may not press {action}: {e:?}");
     }
     assert!(t.find("WorkOrder", json!({"mfo_production_plan": s(pp)})).await.is_empty(), "the reader's presses made nothing");
-    let made_wos = t.action(&mfg_user, "ProductionPlan", pp, "make_work_orders", json!({})).await;
+    // The plan's writers make them: the Manufacturing Manager (a Manufacturing User only reads plans).
+    let planner = t.user("planner@plant.test", "Manufacturing Manager").await;
+    let made_wos = t.action(&planner, "ProductionPlan", pp, "make_work_orders", json!({})).await;
     assert_eq!(made_wos["created"].as_array().unwrap().len(), 2, "the chairs and the frames");
     let plan = t.get("ProductionPlan", pp).await;
     assert_eq!(
@@ -648,7 +650,7 @@ async fn scenario() {
     let no_supplier = t.k.run_action(&a, "ProductionPlan", pp, "make_material_requests", json!({})).await;
     assert!(matches!(&no_supplier, Err(e) if says(e, "RAW-STEEL")), "{no_supplier:?}");
     t.update(&a, "Item", steel, json!({"suppliers": [{"supplier": s(steel_corp)}]})).await;
-    let bought = t.action(&mfg_user, "ProductionPlan", pp, "make_material_requests", json!({})).await;
+    let bought = t.action(&planner, "ProductionPlan", pp, "make_material_requests", json!({})).await;
     let plan_po = t.get("PurchaseOrder", vid(&bought["created"][0])).await;
     assert_eq!(
         (plan_po["supplier"].clone(), dec(&plan_po["items"][0]["qty"]), plan_po["items"][0]["warehouse"].clone()),
@@ -762,12 +764,12 @@ async fn scenario() {
         (service_po["supplier"].clone(), service_po["items"][0]["item"].clone(), dec(&service_po["grand_total"])),
         (json!(s(bolt)), json!(s(plating)), n("150"))
     );
-    // The third press (a_reader_cannot_make_orders_from_a_plan): a reader is refused by right, a Manufacturing User gets past
-    // the right and meets the order's own rule (a live service order stands).
+    // The third press (a_reader_cannot_make_orders_from_a_plan): a reader is refused by right, the order's writer (the
+    // Manufacturing Manager) gets past the right and meets the order's own rule (a live service order stands).
     let e = t.k.run_action(&reader, "SubcontractingOrder", sco, "make_purchase_order", json!({})).await.unwrap_err();
     assert!(says(&e, "Forbidden") || matches!(e, Error::Forbidden(_)), "a reader may not make the service order: {e:?}");
-    let e = t.k.run_action(&mfg_user, "SubcontractingOrder", sco, "make_purchase_order", json!({})).await.unwrap_err();
-    assert!(!(says(&e, "Forbidden") || matches!(e, Error::Forbidden(_))), "a Manufacturing User is allowed to press it: {e:?}");
+    let e = t.k.run_action(&planner, "SubcontractingOrder", sco, "make_purchase_order", json!({})).await.unwrap_err();
+    assert!(!(says(&e, "Forbidden") || matches!(e, Error::Forbidden(_))), "the order's writer is allowed to press it: {e:?}");
     t.action(&a, "SubcontractingOrder", sco, "make_material_transfer", json!({})).await;
     assert_eq!((t.stock(rm1, bolt_store).await, t.stock(rm2, bolt_store).await), ((n("20"), n("120")), (n("10"), n("20"))));
     assert_eq!(t.get("SubcontractingOrder", sco).await["status"], json!("Material Transferred"));

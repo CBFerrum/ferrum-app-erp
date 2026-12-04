@@ -86,7 +86,7 @@ async fn shown(k: &Kernel, user: &Ctx, tx: &mut Tx, doc: &Doc) -> Result<Value> 
     let mut lines = Vec::new();
     for r in rows(doc, "plans") {
         let Some(pid) = id(&r, "plan") else { continue };
-        let plan = get(k, user, tx, "SubscriptionPlan", pid).await?;
+        let plan = get(k, &sys(user), tx, "SubscriptionPlan", pid).await?;
         let price =
             r.get("price").filter(|p| !p.is_null() && p.as_str() != Some("")).cloned().unwrap_or_else(|| plan.get("price").cloned().unwrap_or(Value::Null));
         lines.push(json!({"plan": pid, "plan_name": s(&plan, "plan_name"), "qty": d(&r, "qty").normalize().to_string(), "price": price,
@@ -248,7 +248,7 @@ async fn write(k: &Kernel, user: &Ctx, sid: Uuid, action: &str, body: Value, key
     ctx.outside = user.outside;
     let package = if op == "pay_now" { crate::collection::PACKAGE } else { "finance" };
     let inv =
-        Invocation::new(&format!("{package}.subscription.{op}"), json!({"id": sid.to_string(), "params": params})).key(&format!("portal:{sid}:{action}:{key}"));
+        Invocation::new(format!("{package}.subscription.{op}"), json!({"id": sid.to_string(), "params": params})).key(format!("portal:{sid}:{action}:{key}"));
     if action == "preview" {
         sqlx::query("savepoint fin_portal_preview").execute(&mut *tx).await?;
         let done = k.invoke_tx(&ctx, &mut tx, &inv).await;

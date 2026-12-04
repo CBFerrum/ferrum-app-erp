@@ -33,12 +33,12 @@
       permission: write
       hidden: true
       params:
-        - {name: amount, type: decimal, required: true}
-        - {name: description, required: true}
-        - {name: invoice}
-        - {name: source_entity}
-        - {name: source_id}
-        - {name: purpose}
+        - {name: amount, label: Amount, type: decimal, required: true}
+        - {name: description, label: Description, required: true}
+        - {name: invoice, label: Invoice}
+        - {name: source_entity, label: Source Entity}
+        - {name: source_id, label: Source Id}
+        - {name: purpose, label: Purpose}
       contract:
         agent: {money: false, destructive: false, decides: true}
         effect: transactional_action
@@ -71,7 +71,7 @@
       condition: "doc.status == 'Open' || doc.status == 'Awaiting Payer' || doc.status == 'Authorized' || doc.status == 'Processing'"
       hidden: true
       params:
-        - {name: reason}
+        - {name: reason, label: Reason}
       contract:
         agent: {money: false, destructive: true, decides: true}
         effect: transactional_action

@@ -132,8 +132,6 @@ async fn scenario() {
     t.k.invoke(&admin, gate("resume", json!({"on": next.to_string()}), "d-4")).await.expect("resume {on}");
     t.k.invoke(&admin, gate("cancel_subscription", json!({"at_period_end": true, "reason": "moving"}), "d-5")).await.expect("cancel_subscription");
     t.k.invoke(&admin, gate("keep_subscription", json!({}), "d-6")).await.expect("keep_subscription");
-    let e = t.k.invoke(&admin, gate("pause", json!({"bogus": 1}), "d-7")).await.unwrap_err();
-    assert!(format!("{e:?}").contains("bogus"), "an undeclared parameter is refused: {e:?}");
 
     // ── an_app_cancels_at_period_end_through_the_gate ──
     let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;

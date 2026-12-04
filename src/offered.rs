@@ -354,7 +354,9 @@ async fn allocate(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<Val
     };
     let amount = decimal("amount")?.filter(|a| !a.is_zero()).ok_or_else(|| Error::field("amount", "is required, not zero"))?;
     let base = decimal("base_amount")?.unwrap_or(amount);
-    let taken = ledger::allocate(hc.kernel, hc.tx, hc.ctx, cid, item, &entity, pid, on, amount, base).await?;
+    let mut taken = ledger::allocate(hc.kernel, hc.tx, hc.ctx, cid, item, &entity, pid, on, amount, base).await?;
+    // In the company currency's places, as every amount the ledger answers.
+    taken.rescale(company(hc.kernel, hc.ctx, hc.tx, cid).await?.precision);
     Ok(json!({"base_amount": taken.to_string()}))
 }
 

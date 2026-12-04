@@ -143,11 +143,9 @@ async fn scenario() {
     assert!(matches!(e, Error::NotFound(_)), "another's customer is not found: {e:?}");
 
     // ── staff_need_read_on_subscriptions (guard: the staff read on Subscription) ──
-    let role = t.insert("Role", json!({"role_name": "Door Staff", "permissions": [{"entity": "SubscriptionAccess", "read": true}]})).await;
-    let user =
-        t.k.create_user(&admin, "door@gym.test", "Door", Some("Correct-Horse-9"), &[role["role_name"].as_str().unwrap().to_string()], false)
-            .await
-            .expect("user");
+    let rule: ferrum_meta::types::PermissionDef = serde_json::from_value(json!({"entity": "SubscriptionAccess", "read": true})).unwrap();
+    t.k.set_role_permission(&admin, "Door Staff", &rule).await.expect("role");
+    let user = t.k.create_user(&admin, "door@gym.test", "Door", Some("Correct-Horse-9"), &["Door Staff".to_string()], false).await.expect("user");
     let door = t.k.load_ctx(admin.tenant, user, None, "it".into()).await.unwrap();
     let e = ask(&t, &door, gym, Some(&active)).await.unwrap_err();
     assert!(matches!(e, Error::Forbidden(_)), "{e:?}");
