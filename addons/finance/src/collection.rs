@@ -420,10 +420,15 @@ async fn follow(k: &Kernel, ctx: &Ctx, tx: &mut Tx, cid: Uuid, intent: Uuid) -> 
             refresh_subscription(k, ctx, tx, &c).await
         }
         Seen::Sent => {
-            // Taken back (a capture reversed): a collection marked Paid is under way again.
             t.insert("outcome".into(), json!("Sent"));
-            let values = if latest && state == "Paid" { json!({"state": "Charging"}) } else { json!({}) };
-            save(k, ctx, tx, cid, values, Some(tries)).await
+            if latest && state == "Paid" {
+                // Taken back (a capture reversed): the invoice is owed again, a failed try; the retry schedule applies
+                // (a new try waits for this payment to end first).
+                t.insert("reason".into(), json!("the payment was taken back"));
+                save(k, ctx, tx, cid, json!({"state": "Failed", "last_reason": "the payment was taken back"}), Some(tries)).await?;
+                return after_refusal(k, ctx, tx, cid, by, None).await;
+            }
+            save(k, ctx, tx, cid, json!({}), Some(tries)).await
         }
         Seen::Cancelled => {
             t.insert("outcome".into(), json!("Cancelled"));

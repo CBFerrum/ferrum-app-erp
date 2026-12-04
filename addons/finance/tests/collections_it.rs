@@ -423,4 +423,17 @@ async fn scenario() {
     s.upkeep().await;
     assert_eq!(s.sent("finance.charge_ahead", col16).await, 1);
     assert_eq!(s.state(col16).await, "Scheduled", "not taken before its day");
+
+    // ── a_reversed_capture_is_a_failed_try (review 15): a Paid collection whose payment is taken back is owed again ──
+    let intent1: Uuid = s.get(col1).await["payment_intent"].as_str().unwrap().parse().unwrap();
+    s.sql("update e_payment_intent set status = 'Processing' where id = $1", intent1).await;
+    let mut tx = t.k.db.tenant_tx(admin.tenant).await.unwrap();
+    ferrum_kernel::outbox::enqueue(&mut tx, admin.tenant, "payments.intent_capture_reversed", Some("PaymentIntent"), Some(intent1), json!({"intent": intent1}))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    s.events().await;
+    let d = s.get(col1).await;
+    assert_eq!((d["state"].clone(), d["last_reason"].clone()), (json!("Failed"), json!("the payment was taken back")), "{d:?}");
+    assert_ne!(d["next_attempt_on"], Value::Null, "the retry schedule applies");
 }
