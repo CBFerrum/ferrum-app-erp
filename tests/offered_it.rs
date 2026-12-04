@@ -717,6 +717,25 @@ async fn scenario() {
     assert_eq!(u.result["items"], json!([]), "given back once");
     assert_eq!(outstanding(inv3).await.0, n("100.00"));
 
+    // unallocate_gives_back_only_in_the_calling_company (review 12)
+    let inv5 = invoice().await;
+    let payer5 = fresh().await;
+    call(&k, &vault, &admin, allocate(inv5, payer5, "30.00", "un-co-1")).await.expect("settled in this company");
+    let u = call(
+        &k,
+        &vault,
+        &admin,
+        Invocation::new(
+            "accounting.company.unallocate",
+            json!({"id": other["id"], "params": {"payment_entity": "CallerVoucher", "payment_id": payer5.to_string(), "posting_date": today}}),
+        )
+        .key("un-co-2"),
+    )
+    .await
+    .expect("asked of the other company");
+    assert_eq!(u.result["items"], json!([]), "nothing of it there");
+    assert_eq!(outstanding(inv5).await.0, n("70.00"), "this company's settlement stays");
+
     // a_person_cannot_allocate_or_unallocate (guard: only_apps in both)
     let manager: Ctx = k.load_ctx(tenant, books, None, "it".into()).await.unwrap();
     let e = k.invoke(&manager, allocate(inv3, payer, "1.00", "by-hand-1")).await.unwrap_err();

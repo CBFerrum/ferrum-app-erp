@@ -610,15 +610,21 @@ pub async fn allocate(
 /// Reverses every allocation a payment made (append-only), restoring the items' outstanding and what
 /// their invoices show. Returns the affected open-item ids.
 pub async fn unallocate(k: &Kernel, tx: &mut Tx, ctx: &Ctx, payment_entity: &str, payment_id: Uuid, on: NaiveDate) -> Result<Vec<Uuid>> {
+    unallocate_in(k, tx, ctx, None, payment_entity, payment_id, on).await
+}
+
+/// [`unallocate`], only the settlements in `company` when one is named (an app's call is for one company).
+pub async fn unallocate_in(k: &Kernel, tx: &mut Tx, ctx: &Ctx, company: Option<Uuid>, payment_entity: &str, payment_id: Uuid, on: NaiveDate) -> Result<Vec<Uuid>> {
     let rows: Vec<(Uuid, Uuid, Uuid, Decimal, Decimal, String)> = sqlx::query_as(
         "select a.id, a.company_id, a.open_item_id, a.amount, a.base_amount, o.entity from allocation a \
          join open_item o on o.tenant_id = a.tenant_id and o.id = a.open_item_id where a.tenant_id = $1 \
-         and a.payment_entity = $2 and a.payment_id = $3 and a.reversal_of is null \
+         and a.payment_entity = $2 and a.payment_id = $3 and a.reversal_of is null and ($4::uuid is null or a.company_id = $4) \
          and not exists (select 1 from allocation r where r.tenant_id = a.tenant_id and r.reversal_of = a.id)",
     )
     .bind(ctx.tenant)
     .bind(payment_entity)
     .bind(payment_id)
+    .bind(company)
     .fetch_all(&mut **tx)
     .await?;
     let mut items: Vec<(Uuid, String)> = Vec::new();

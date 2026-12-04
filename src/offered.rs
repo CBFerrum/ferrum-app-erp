@@ -358,15 +358,16 @@ async fn allocate(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<Val
     Ok(json!({"base_amount": taken.to_string()}))
 }
 
-/// `unallocate {payment_entity, payment_id, posting_date}`: every live settlement the record made reversed once,
-/// dated `posting_date` while its period is open, else today (`ledger::reversal_point`'s rule).
+/// `unallocate {payment_entity, payment_id, posting_date}`: every live settlement the record made in this company
+/// reversed once, dated `posting_date` while its period is open, else today (`ledger::reversal_point`'s rule). The
+/// caller's key makes it once per key: a record settled again later is unsettled under a new key.
 async fn unallocate(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<Value> {
     only_apps(hc)?;
     let cid = id(doc, "id").ok_or_else(|| Error::internal("company without id"))?;
     let (entity, pid) = source(hc, params, "payment_entity", "payment_id").await?;
     let posting_date = date_of(params, "posting_date")?.ok_or_else(|| Error::field("posting_date", "is required"))?;
     let on = if ledger::period_open(hc.tx, hc.ctx.tenant, cid, posting_date).await? { posting_date } else { hc.ctx.today() };
-    let items = ledger::unallocate(hc.kernel, hc.tx, hc.ctx, &entity, pid, on).await?;
+    let items = ledger::unallocate_in(hc.kernel, hc.tx, hc.ctx, Some(cid), &entity, pid, on).await?;
     Ok(json!({"on": on, "items": items}))
 }
 
