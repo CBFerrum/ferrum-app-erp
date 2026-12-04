@@ -213,7 +213,7 @@ async fn payments() {
         &cara,
         "POST",
         &format!("/portal/subscriptions/{sub}/payment-method"),
-        json!({"return_url": "https://fin.test/portal/subscriptions/"}),
+        json!({"return_url": "https://elsewhere.test/steal"}),
         Some("method-0001"),
     )
     .await
@@ -223,6 +223,10 @@ async fn payments() {
     let pending: i64 =
         t.sql::<(i64,)>("select count(*) from e_payment_method where customer = $1 and status = 'Pending'", customer.parse().unwrap()).await[0].0;
     assert_eq!(pending, 1);
+    // review 13: the payer comes back to the portal's own page, never to an address the request named
+    let back: Option<String> =
+        t.sql::<(Option<String>,)>("select return_url from e_payment_method where customer = $1 and status = 'Pending'", customer.parse().unwrap()).await[0].0.clone();
+    assert!(!back.unwrap_or_default().contains("elsewhere.test"), "the request's address is not used");
 
     // ── a_second_setup_reuses_the_open_one ──
     let r = ask(&t, &cara, "POST", &format!("/portal/subscriptions/{sub}/payment-method"), json!({}), Some("method-0002")).await.expect("again, another key");

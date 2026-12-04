@@ -44,7 +44,7 @@ impl Site for FinancePortal {
                     serde_json::from_slice(&req.body).map_err(|e| Error::invalid(format!("the body is not JSON: {e}")))?
                 };
                 match *action {
-                    "payment-method" => payment_method(k, &user, sub(id)?, &body, &key).await?,
+                    "payment-method" => payment_method(k, &user, sub(id)?, &key).await?,
                     _ => write(k, &user, sub(id)?, action, body, &key).await?,
                 }
             }
@@ -145,18 +145,16 @@ async fn setup_account(k: &Kernel, user: &Ctx, tx: &mut Tx, doc: &Doc) -> Result
     Ok(facts.get("sets_up").and_then(Value::as_bool).unwrap_or(false).then_some(account))
 }
 
-/// `POST portal/subscriptions/{id}/payment-method {return_url?}`: a setup of a new default method at Payments (Y9),
+/// `POST portal/subscriptions/{id}/payment-method`: a setup of a new default method at Payments (Y9),
 /// key `method:{customer}:{Idempotency-Key}`; one already open (Payments' conflict) is reused. Answers where to send
 /// the browser.
-async fn payment_method(k: &Kernel, user: &Ctx, sid: Uuid, body: &Value, key: &str) -> Result<Value> {
+async fn payment_method(k: &Kernel, user: &Ctx, sid: Uuid, key: &str) -> Result<Value> {
     let mut tx = k.db.tenant_tx(user.tenant).await?;
     let doc = own(k, user, &mut tx, sid).await?;
     let account = setup_account(k, user, &mut tx, &doc).await?.ok_or_else(|| Error::NotFound("payment method setup".into()))?;
     let customer = s(&doc, "customer").unwrap_or_default().to_string();
-    let back = match body.get("return_url").and_then(Value::as_str) {
-        Some(b) => Some(b.to_string()),
-        None => k.person_link(user.tenant, ferrum_kernel::notify::Audience::Outside, "/portal/subscriptions/").await,
-    };
+    // Back to the portal's own page, never an address the request names.
+    let back = k.person_link(user.tenant, ferrum_kernel::notify::Audience::Outside, "/portal/subscriptions/").await;
     let values = json!({"values": {"account": account, "customer": customer, "return_url": back, "make_default": true}});
     let ctx = sys(user);
     let url = match crate::collection::call(k, &ctx, &mut tx, crate::collection::SET_UP, values, Some(format!("method:{customer}:{key}"))).await {
