@@ -375,11 +375,8 @@ async fn scenario() {
     let billed_total = |id: Uuid| {
         let t = &t;
         async move {
-            t.sql::<(Decimal,)>(
-                "select coalesce(sum(grand_total), 0) from e_sales_invoice where (ext->>'fin_subscription')::uuid = $1 and docstatus < 2",
-                id,
-            )
-            .await[0]
+            t.sql::<(Decimal,)>("select coalesce(sum(grand_total), 0) from e_sales_invoice where (ext->>'fin_subscription')::uuid = $1 and docstatus < 2", id)
+                .await[0]
                 .0
         }
     };

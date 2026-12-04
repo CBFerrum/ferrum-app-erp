@@ -197,7 +197,12 @@ async fn scenario() {
             t.get("PaymentEntry", made["id"].as_str().unwrap().parse().unwrap()).await
         }
     };
-    let one_back = || t.post("SalesInvoice", json!({"company": c, "customer": ann, "is_return": true, "return_against": paid_by_pack["id"], "items": [{"item": yoga, "qty": "-1"}]}));
+    let one_back = || {
+        t.post(
+            "SalesInvoice",
+            json!({"company": c, "customer": ann, "is_return": true, "return_against": paid_by_pack["id"], "items": [{"item": yoga, "qty": "-1"}]}),
+        )
+    };
     let first_note = one_back().await;
     let draft = refund(&first_note, json!({})).await;
     assert_eq!((draft["stored_value_account"].clone(), dec(&draft["stored_value_units"])), (json!(more.to_string()), n("1")), "the one class the note returns");

@@ -614,7 +614,15 @@ pub async fn unallocate(k: &Kernel, tx: &mut Tx, ctx: &Ctx, payment_entity: &str
 }
 
 /// [`unallocate`], only the settlements in `company` when one is named (an app's call is for one company).
-pub async fn unallocate_in(k: &Kernel, tx: &mut Tx, ctx: &Ctx, company: Option<Uuid>, payment_entity: &str, payment_id: Uuid, on: NaiveDate) -> Result<Vec<Uuid>> {
+pub async fn unallocate_in(
+    k: &Kernel,
+    tx: &mut Tx,
+    ctx: &Ctx,
+    company: Option<Uuid>,
+    payment_entity: &str,
+    payment_id: Uuid,
+    on: NaiveDate,
+) -> Result<Vec<Uuid>> {
     let rows: Vec<(Uuid, Uuid, Uuid, Decimal, Decimal, String)> = sqlx::query_as(
         "select a.id, a.company_id, a.open_item_id, a.amount, a.base_amount, o.entity from allocation a \
          join open_item o on o.tenant_id = a.tenant_id and o.id = a.open_item_id where a.tenant_id = $1 \

@@ -769,8 +769,11 @@ async fn scenario() {
         &k,
         &vault,
         &admin,
-        Invocation::new("accounting.company.reverse_entries", json!({"id": cid.to_string(), "params": {"source_entity": "SalesInvoice", "source_id": inv4.to_string()}}))
-            .key("own-2"),
+        Invocation::new(
+            "accounting.company.reverse_entries",
+            json!({"id": cid.to_string(), "params": {"source_entity": "SalesInvoice", "source_id": inv4.to_string()}}),
+        )
+        .key("own-2"),
     )
     .await
     .unwrap_err();

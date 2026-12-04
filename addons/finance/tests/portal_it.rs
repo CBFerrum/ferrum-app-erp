@@ -225,7 +225,9 @@ async fn payments() {
     assert_eq!(pending, 1);
     // review 13: the payer comes back to the portal's own page, never to an address the request named
     let back: Option<String> =
-        t.sql::<(Option<String>,)>("select return_url from e_payment_method where customer = $1 and status = 'Pending'", customer.parse().unwrap()).await[0].0.clone();
+        t.sql::<(Option<String>,)>("select return_url from e_payment_method where customer = $1 and status = 'Pending'", customer.parse().unwrap()).await[0]
+            .0
+            .clone();
     assert!(!back.unwrap_or_default().contains("elsewhere.test"), "the request's address is not used");
 
     // ── a_second_setup_reuses_the_open_one ──

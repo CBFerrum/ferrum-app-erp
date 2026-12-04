@@ -376,7 +376,7 @@ async fn give_up(k: &Kernel, ctx: &Ctx, tx: &mut Tx, cid: Uuid) -> Result<()> {
                     "Subscription",
                     sub,
                     "cancel_subscription",
-                    json!({"date": ctx.today().to_string(), "reason": format!("Unpaid after {tries} tries")}),
+                    &json!({"date": ctx.today().to_string(), "reason": format!("Unpaid after {tries} tries")}),
                 )
                 .await?;
             }
