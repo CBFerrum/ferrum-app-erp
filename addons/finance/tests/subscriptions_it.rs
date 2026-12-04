@@ -419,9 +419,15 @@ async fn scenario() {
 
     // ── stored_value_plan_lines_are_never_prorated_or_credited (drafts: a kind's posting is not this test's) ──
     let loads = item("CREDITS").await;
+    let current = t.find_one("Account", json!({"account_name": "Current Liabilities", "company": c})).await["id"].clone();
+    let liability =
+        t.insert("Account", json!({"account_name": "Prepaid Credits", "company": c, "parent_account": current, "root_type": "Liability"})).await["id"].clone();
+    let goodwill = t.account("Administrative Expenses").await;
+    let kind =
+        uid(&t.insert("StoredValueKind", json!({"kind_name": "Credits", "company": c, "liability_account": liability, "adjustment_account": goodwill})).await);
     {
         let mut tx = t.k.db.tenant_tx(admin.tenant).await.unwrap();
-        sqlx::query("update e_item set stored_value_kind = $2 where id = $1").bind(loads).bind(Uuid::now_v7()).execute(&mut *tx).await.unwrap();
+        sqlx::query("update e_item set stored_value_kind = $2 where id = $1").bind(loads).bind(kind).execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
     }
     let credits = plan("Credits", loads, "100", json!({})).await;

@@ -188,7 +188,7 @@ async fn scenario() {
 
     // ── a_lost_commit_repeats_the_same_key: a try whose transaction was lost asks again under the same key, and Payments
     // charges nothing more. (The gate answers a repeated record action with the record as it is now, not the first
-    // answer: with no payment named, the try is not recorded as anything, its transaction undone; the row is put back.)
+    // answer; here the first try's payment already settled the invoice, so the collection is Paid with nothing taken.)
     let c5 = s.customer(true).await;
     let (_, inv5) = s.subscription(&c5, true).await;
     let col5 = s.collection(inv5).await.unwrap();
@@ -199,8 +199,8 @@ async fn scenario() {
     s.sql("update e_collection set state = 'Scheduled', attempts = 0, payment_intent = null where id = $1", col5).await;
     let _ = ferrum_finance::maintenance(&t.k, admin.tenant).await;
     assert_eq!((CHARGES.load(Ordering::SeqCst), s.intents(inv5).await), (charged, 1), "the same key charges once");
-    assert_eq!(s.state(col5).await, "Scheduled", "nothing recorded of a try Payments did not name");
-    s.sql(&format!("update e_collection set state = 'Charging', attempts = 1, payment_intent = '{}' where id = $1", first.as_str().unwrap()), col5).await;
+    assert_eq!(s.state(col5).await, "Paid", "the first try's payment settled the invoice: nothing is left to take");
+    let _ = first;
     s.events().await;
 
     // ── the_amount_never_exceeds_what_is_owed (guard: the amount ≤ outstanding check) ──

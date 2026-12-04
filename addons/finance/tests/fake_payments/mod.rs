@@ -88,11 +88,14 @@ struct Methods;
 impl DocHook for Methods {
     async fn before_validate(&self, hc: &mut HookCtx<'_>, doc: &mut Doc) -> Result<()> {
         // Y9: a setup started by an app is Pending, one per account and customer.
-        if id(doc, "id").is_some() || s(doc, "status").is_some() {
+        // A method a test seeds (a person's insert) or one already there is left as given; an app's create starts a setup.
+        let there: bool = sqlx::query_scalar("select exists(select 1 from e_payment_method where tenant_id = $1 and id = $2)")
+            .bind(hc.ctx.tenant)
+            .bind(id(doc, "id"))
+            .fetch_one(&mut **hc.tx)
+            .await?;
+        if hc.ctx.app.is_none() || there {
             return Ok(());
-        }
-        if hc.ctx.app.is_none() {
-            return Err(Error::Forbidden("a setup is started by an app for its signed-in payer".into()));
         }
         let open: Option<Uuid> =
             sqlx::query_scalar("select id from e_payment_method where tenant_id = $1 and account = $2 and customer = $3 and status = 'Pending'")
