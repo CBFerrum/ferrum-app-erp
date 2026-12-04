@@ -530,6 +530,29 @@ async fn scenario() {
     many.push(json!({"account": sales, "credit": "5.00"}));
     call(&k, &vault, &admin, with_params(post(Value::Array(many.clone()), vm), json!({"merge": true})).key("merge-2")).await.expect("501 lines with merge");
 
+    // merged_lines_round_in_the_company_s_mode (review 9): half even, 0.125 merges to 0.12 and 0.875 to 0.88, which
+    // balance 1.00; half up would make 1.01 and refuse
+    let set_mode = async |mode: &str| {
+        let mut tx = k.db.tenant_tx(tenant).await.unwrap();
+        sqlx::query("update e_company set rounding_mode = $2 where id = $1").bind(cid).bind(mode).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    set_mode("Half Even").await;
+    let p = call(
+        &k,
+        &vault,
+        &admin,
+        with_params(
+            post(json!([{"account": cash, "debit": "0.125"}, {"account": depreciation, "debit": "0.875"}, {"account": sales, "credit": "1.00"}]), vm),
+            json!({"merge": true}),
+        )
+        .key("merge-even"),
+    )
+    .await
+    .expect("balanced in half even");
+    assert_eq!((p.result["debit"].clone(), p.result["credit"].clone()), (json!("1.00"), json!("1.00")), "{:?}", p.result);
+    set_mode("").await;
+
     // merged_lines_that_do_not_balance_are_refused (guard: post_as's balance check for an offered call)
     let third = json!({"account": cash, "debit": "0.331"});
     let e = call(

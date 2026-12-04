@@ -301,7 +301,7 @@ async fn post_entry(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<V
     };
     if merge {
         // Balanced once merged and rounded: `post_as` says so on `lines` when not.
-        let p = ledger::post_as(hc.tx, hc.ctx, entry, co.precision, Some(2000)).await?;
+        let p = ledger::post_as(hc.tx, hc.ctx, entry, co.precision, co.rounding, Some(2000)).await?;
         return Ok(json!({"entry": p.entry, "debit": p.debit.to_string(), "credit": p.credit.to_string()}));
     }
     if debit != credit {

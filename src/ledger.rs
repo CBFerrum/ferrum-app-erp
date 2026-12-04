@@ -135,13 +135,13 @@ pub struct Posted {
 /// their dimensions' defaults first and are refused a dimension value that is not one, or an
 /// account's required dimension left empty.
 pub async fn post(tx: &mut Tx, ctx: &Ctx, entry: Entry, precision: u32) -> Result<Option<Uuid>> {
-    Ok(post_as(tx, ctx, entry, precision, None).await?.entry)
+    Ok(post_as(tx, ctx, entry, precision, ferrum_calc::Rounding::HalfUp, None).await?.entry)
 }
 
 /// [`post`], for a caller whose lines are not ERP's own (`offered`'s `post_entry {merge: true}`): with `offered =
 /// Some(max)`, more than `max` lines after merging, and merged lines that do not balance, are the caller's to hear
-/// (`lines`), not an internal fault.
-pub async fn post_as(tx: &mut Tx, ctx: &Ctx, mut entry: Entry, precision: u32, offered: Option<usize>) -> Result<Posted> {
+/// (`lines`), not an internal fault. Merged lines are rounded in `rounding` (the company's mode for an offered call).
+pub async fn post_as(tx: &mut Tx, ctx: &Ctx, mut entry: Entry, precision: u32, rounding: ferrum_calc::Rounding, offered: Option<usize>) -> Result<Posted> {
     // A reversal mirrors what it reverses, whatever the dimensions say now.
     if entry.reversal_of.is_none() {
         crate::dimensions::prepare(tx, ctx, entry.company, &mut entry.lines).await?;
@@ -188,7 +188,7 @@ pub async fn post_as(tx: &mut Tx, ctx: &Ctx, mut entry: Entry, precision: u32, o
     let lines: Vec<Line> = merged
         .into_values()
         .map(|mut l| {
-            l.amount = round(l.amount, precision);
+            l.amount = round_as(l.amount, precision, rounding);
             l.amount_txn = round(l.amount_txn, 9);
             l
         })
