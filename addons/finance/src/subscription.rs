@@ -481,8 +481,25 @@ pub async fn generate(k: &Kernel, ctx: &Ctx, tx: &mut Tx, doc: &Doc, as_of: Naiv
             }
             n
         };
-        let mut lines: Vec<Bill> =
-            s.plans.iter().map(|pl| (pl.clone(), pl.qty, if pl.stored_value { pl.price } else { rate(pl.price, factor) }, note(pl), None)).collect();
+        // A period billed in two parts (a pause began and ended inside it): a line that is not prorated (prorate off, or
+        // a stored-value load) is billed once per period, in its first part; the second carries prorated lines only.
+        let second_part: bool = p.start > p.full_start
+            && sqlx::query_scalar(
+                "select exists(select 1 from fin_subscription_period where tenant_id = $1 and subscription_id = $2 and not paused \
+                 and invoice_id is not null and period_start >= $3 and period_start < $4)",
+            )
+            .bind(ctx.tenant)
+            .bind(s.id)
+            .bind(p.full_start)
+            .bind(p.start)
+            .fetch_one(&mut **tx)
+            .await?;
+        let mut lines: Vec<Bill> = s
+            .plans
+            .iter()
+            .filter(|pl| !second_part || (s.prorate && !pl.stored_value))
+            .map(|pl| (pl.clone(), pl.qty, if pl.stored_value { pl.price } else { rate(pl.price, factor) }, note(pl), None))
+            .collect();
         if first {
             for pl in s.plans.iter().filter(|pl| pl.setup_fee > Decimal::ZERO) {
                 let Some(item) = pl.setup_item else { continue };
@@ -490,7 +507,8 @@ pub async fn generate(k: &Kernel, ctx: &Ctx, tx: &mut Tx, doc: &Doc, as_of: Naiv
                 lines.push((fee, Decimal::ONE, pl.setup_fee, format!("Set-up: {}", pl.name), Some((p.start, p.start))));
             }
         }
-        let inv = invoice(k, ctx, tx, &s, lines, invoice_date, (p.start, end), None, s.submit).await?;
+        // Nothing left to bill in this part: its days are claimed with no invoice.
+        let inv = if lines.is_empty() { None } else { invoice(k, ctx, tx, &s, lines, invoice_date, (p.start, end), None, s.submit).await? };
         sqlx::query("update fin_subscription_period set invoice_id = $4 where tenant_id = $1 and subscription_id = $2 and period_start = $3")
             .bind(ctx.tenant)
             .bind(s.id)

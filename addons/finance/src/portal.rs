@@ -128,8 +128,17 @@ async fn shown(k: &Kernel, user: &Ctx, tx: &mut Tx, doc: &Doc) -> Result<Value> 
             |(state, reason, next, amount)| json!({"state": state, "reason": reason, "next_try": next, "amount": ferrum_domain::util::money(amount)}),
         );
         out["can_update_method"] = json!(setup_account(k, user, tx, doc).await?.is_some());
+        // Pay Now with the saved method is the customer's own person's (the e-mail Payments accepts); a contact pays the
+        // invoice from its ordinary payment page.
+        out["can_pay_now"] = json!(own_person(k, user, tx, doc).await?);
     }
     Ok(out)
+}
+
+/// Whether the person is the subscription's customer's own (its e-mail), not one of its contacts.
+async fn own_person(k: &Kernel, user: &Ctx, tx: &mut Tx, doc: &Doc) -> Result<bool> {
+    let customer = get(k, user, tx, "Customer", id(doc, "customer").unwrap_or_default()).await?;
+    Ok(s(&customer, "email").is_some_and(|e| e.eq_ignore_ascii_case(user.email.trim())))
 }
 
 /// The payment account whose methods the portal sets up for this subscription's company: the company's Saved Methods
@@ -253,7 +262,10 @@ async fn write(k: &Kernel, user: &Ctx, sid: Uuid, action: &str, body: Value, key
         _ => return Err(Error::invalid("the body is a JSON object")),
     };
     let mut tx = k.db.tenant_tx(user.tenant).await?;
-    own(k, user, &mut tx, sid).await?;
+    let doc = own(k, user, &mut tx, sid).await?;
+    if op == "pay_now" && !own_person(k, user, &mut tx, &doc).await? {
+        return Err(Error::Forbidden("the saved payment method is used by the customer's own sign-in: pay the invoice from its payment page".into()));
+    }
     let mut ctx = elevated(user);
     ctx.outside = user.outside;
     let package = if op == "pay_now" { crate::collection::PACKAGE } else { "finance" };

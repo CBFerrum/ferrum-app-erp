@@ -209,6 +209,24 @@ async fn payments() {
     let paid: String = t.sql::<(String,)>("select state from e_collection where subscription = $1", sub).await[0].0.clone();
     assert_eq!(paid, "Paid");
 
+    // ── a_contact_pays_from_the_invoice_page_not_the_saved_method (re-read NEW-c): Cara's colleague, a contact of the
+    // customer, sees the subscription but no saved-method pay, and pressing it writes no try ──
+    t.insert("Contact", json!({"first_name": "Dev", "customer": customer, "emails": [{"email": "dev@portal.test"}]})).await;
+    let user = t.k.create_user(&admin, "dev@portal.test", "Dev", None, &[], false).await.expect("user");
+    t.k.set_user_kind(&admin, user, "portal").await.expect("portal");
+    let dev = t.k.load_ctx(admin.tenant, user, None, "it".into()).await.expect("ctx");
+    let listed = ask(&t, &dev, "GET", "/portal/subscriptions", Value::Null, None).await.expect("listed");
+    let theirs = &json_of(&listed)["subscriptions"][0];
+    assert_eq!((theirs["id"].clone(), theirs["can_pay_now"].clone()), (json!(sub.to_string()), json!(false)), "{theirs:?}");
+    assert_eq!(json_of(&ask(&t, &cara, "GET", "/portal/subscriptions", Value::Null, None).await.unwrap())["subscriptions"][0]["can_pay_now"], json!(true));
+    let tries = async || {
+        t.sql::<(i64,)>("select count(*) from e_collection__tries r join e_collection c on c.id = r.parent_id where c.subscription = $1", sub).await[0].0
+    };
+    let before = tries().await;
+    let e = ask(&t, &dev, "POST", &format!("/portal/subscriptions/{sub}/pay"), json!({}), Some("pay-now-dev1")).await.unwrap_err();
+    assert!(format!("{e:?}").contains("pay the invoice from its payment page"), "{e:?}");
+    assert_eq!(tries().await, before, "no try is written");
+
     // ── portal_update_method_answers_the_setup_link ──
     let r = ask(
         &t,

@@ -258,6 +258,14 @@ async fn scenario() {
         )
         .await[0]
         .0;
+    // Delivered again: the event made dead and replayed, the dispatcher's own receipts taken away so Finance's sink is
+    // called again; only Finance's own claim (outbox::first_time) stands between it and a second count.
+    {
+        let mut tx = t.k.db.tenant_tx(admin.tenant).await.unwrap();
+        sqlx::query("update outbox set dead = true where id = $1").bind(ev).execute(&mut *tx).await.unwrap();
+        sqlx::query("delete from event_receipt where event_id = $1 and consumer <> 'finance.collections'").bind(ev).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
     t.k.replay_event(&admin, ev).await.expect("delivered again");
     s.events().await;
     assert_eq!(s.get(col8).await["scheduled_failures"], json!(1), "not counted twice");

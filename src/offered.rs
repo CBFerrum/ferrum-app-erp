@@ -82,7 +82,13 @@ async fn source(hc: &mut HookCtx<'_>, params: &Value, entity_key: &str, id_key: 
 
 /// Posting is for an app's call (which runs as the system) and ERP's own code.
 fn only_apps(hc: &HookCtx<'_>) -> Result<()> {
-    if hc.ctx.is_system { Ok(()) } else { Err(Error::Forbidden("an app posts to the ledger for its own records; people post journal entries".into())) }
+    // An app's call through its declared use names the app (so `source` can hold it to its own records); a bare
+    // system context (an elevated invoke) is refused as a person is.
+    if hc.ctx.is_system && hc.ctx.app.is_some() {
+        Ok(())
+    } else {
+        Err(Error::Forbidden("an app posts to the ledger for its own records; people post journal entries".into()))
+    }
 }
 
 /// The ids of `ids` that are rows of `table` in this workspace (and of `company`, not groups, where asked): one query.

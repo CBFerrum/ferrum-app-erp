@@ -437,6 +437,21 @@ async fn scenario() {
     let r = t.action("Subscription", s, "change_plans", json!({"plans": [{"plan": credits.to_string(), "qty": "1"}]})).await.expect("fewer");
     assert_eq!(ids(&r).len(), 0, "never credited mid-period");
 
+    // ── a_line_not_prorated_is_billed_once_per_period (re-read NEW-b): the 30-day month M paused from its 11th before it
+    // was billed and resumed on its 21st is billed in two parts; a subscription with prorate off pays one full price for
+    // M, and a stored-value plan loads once ──
+    for (what, plans, extra, per_month) in [
+        ("prorate off", one(&thirty.to_string(), "1"), json!({"prorate": false}), n("300")),
+        ("a stored-value load", one(&credits.to_string(), "2"), json!({"submit_invoices": false}), n("200")),
+    ] {
+        let s = sub(customer_named().await, mm, plans, extra).await;
+        t.action("Subscription", s, "pause", json!({"from": pf.to_string()})).await.expect("paused");
+        generate(s).await;
+        t.action("Subscription", s, "resume", json!({"on": inside.to_string()})).await.expect("resumed inside M");
+        generate(s).await;
+        assert_eq!(billed_total(s).await, per_month * months, "{what}: one full price a month, M's included: {:?}", periods(s).await);
+    }
+
     // ── credit_notes_carry_to_the_next_invoice ──
     let who_owes = customer_named().await;
     let s = sub(who_owes.clone(), m0, one(&pro_s, "1"), json!({})).await;
@@ -445,7 +460,7 @@ async fn scenario() {
     let note = t
         .post(
             "SalesInvoice",
-            json!({"company": c, "customer": who_owes, "is_return": true, "items": [{"item": svc.to_string(), "qty": "-1", "price_list_rate": "50"}]}),
+            json!({"company": c, "customer": who_owes, "is_return": true, "return_reason": "goodwill", "items": [{"item": svc.to_string(), "qty": "-1", "price_list_rate": "50"}]}),
         )
         .await;
     {

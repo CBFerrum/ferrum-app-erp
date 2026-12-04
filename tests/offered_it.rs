@@ -713,6 +713,10 @@ async fn scenario() {
     let u = call(&k, &vault, &admin, unallocate("un-3")).await.expect("again");
     assert_eq!(u.result["items"], json!([]), "given back once");
     assert_eq!(outstanding(inv3).await.0, n("100.00"));
+    // nor an elevated invoke that names no app (re-read NEW-a): it would skip the own-records check
+    let e = k.invoke(&ferrum_domain::util::elevated(&admin), allocate(inv3, payer, "1.00", "by-elevated-1")).await.unwrap_err();
+    assert!(refused(&e, "an app posts to the ledger"), "{e:?}");
+    assert_eq!(outstanding(inv3).await.0, n("100.00"));
 
     // unallocate_gives_back_only_in_the_calling_company (review 12)
     let inv5 = invoice().await;
