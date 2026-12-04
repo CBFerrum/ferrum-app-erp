@@ -26,7 +26,9 @@ mod revaluation;
 mod revenue;
 mod rules;
 mod statement;
-mod subscription;
+/// Public for the race test that bills without the action's lock (as a company-wide job could).
+#[doc(hidden)]
+pub mod subscription;
 mod terms;
 
 use ferrum_domain::reports::ReportSource;

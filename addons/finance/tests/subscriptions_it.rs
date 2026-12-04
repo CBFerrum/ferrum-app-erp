@@ -153,19 +153,30 @@ async fn scenario() {
     let d = t.get("Subscription", s).await;
     assert_eq!((d["status"].clone(), d["cancel_at_period_end"].clone()), (json!("Active"), json!(true)));
 
-    // ── concurrent_runs_invoice_a_period_once (guard: the period claim's key) ──
+    // ── concurrent_runs_invoice_a_period_once (guard: the period claim's key): the action holds the subscription's row;
+    // a run that does not lock it (as a company-wide job could) bills at the same time and meets the action only on the
+    // claimed periods ──
     let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
-    let racers: Vec<_> = (0..4)
-        .map(|_| {
-            let (k, ctx) = (t.k.clone(), admin.clone());
-            tokio::spawn(async move { k.run_action(&ctx, "Subscription", s, "generate_invoices", json!({})).await })
+    let mut first = t.k.db.tenant_tx(admin.tenant).await.unwrap();
+    let r = t
+        .k
+        .invoke_tx(&admin, &mut first, &Invocation::new("finance.subscription.generate_invoices", json!({"id": s.to_string(), "params": {}})).key("race-sub"))
+        .await
+        .expect("the action bills");
+    let second = {
+        let (k, ctx) = (t.k.clone(), admin.clone());
+        tokio::spawn(async move {
+            let mut tx = k.db.tenant_tx(ctx.tenant).await.unwrap();
+            let doc = k.get_tx(&ferrum_domain::util::sys(&ctx), &mut tx, "Subscription", s, false).await.unwrap();
+            let made = ferrum_finance::subscription::generate(&k, &ctx, &mut tx, &doc, ctx.today()).await.unwrap();
+            tx.commit().await.unwrap();
+            made
         })
-        .collect();
-    let mut made = 0;
-    for r in racers {
-        made += ids(&r.await.unwrap().expect("each run is answered")).len();
-    }
-    assert_eq!(made, 3, "three periods, each invoiced once");
+    };
+    assert!(holds_up(&t.k, &mut first, &second).await, "the second waits on the first's claim");
+    first.commit().await.unwrap();
+    let made_second = second.await.unwrap();
+    assert_eq!((ids(&r.result).len(), made_second.len()), (3, 0), "three periods, each invoiced once");
     let rows = periods(s).await;
     assert_eq!(rows.len(), 3);
     let invoiced: i64 = t.sql::<(i64,)>("select count(*) from e_sales_invoice where ext->>'fin_subscription' = $1::text", s).await[0].0;

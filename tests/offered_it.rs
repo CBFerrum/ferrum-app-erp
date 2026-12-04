@@ -651,18 +651,24 @@ async fn scenario() {
     assert!(refused(&e, "is not an open item of this company"), "{e:?}");
     assert_eq!(outstanding(inv1).await.0, n("60.00"));
 
-    // two_allocations_of_the_last_amount_make_one (guard: the `for update` in ledger::allocate)
+    // two_allocations_of_the_last_amount_make_one (guard: the `for update` in ledger::allocate): the app's allocation
+    // holds the Company's row; ERP's own receipt of the same invoice takes no lock of it and meets it only on the item.
     let inv2 = invoice().await;
     let mut first = k.db.tenant_tx(tenant).await.unwrap();
     k.call_tx(&vault, &admin, &mut first, &allocate(inv2, fresh().await, "100.00", "race-1")).await.expect("the first takes it");
     let second = {
-        let (k, vault, admin, inv) = (k.clone(), vault.clone(), admin.clone(), allocate(inv2, fresh().await, "100.00", "race-2"));
-        tokio::spawn(async move { call(&k, &vault, &admin, inv).await })
+        let (k, admin) = (k.clone(), admin.clone());
+        let pe = json!({"company": cid.to_string(), "payment_type": "Receive", "customer": globex.to_string(), "bank_account": bank.to_string(), "paid_amount": "100.00",
+                        "references": [{"invoice": inv2.to_string(), "allocated_amount": "100.00"}]});
+        tokio::spawn(async move {
+            let d = k.insert(&admin, "PaymentEntry", obj(pe)).await?;
+            k.submit(&admin, "PaymentEntry", uid(&d["id"]), None).await
+        })
     };
-    assert!(common::holds_up(&k, &mut first, &second).await, "the second waits on the item's row lock");
+    assert!(common::holds_up(&k, &mut first, &second).await, "the receipt waits on the item's row lock");
     first.commit().await.unwrap();
     let e = second.await.unwrap().unwrap_err();
-    assert!(refused(&e, "exceeds what is outstanding"), "{e:?}");
+    assert!(refused(&e, "exceeds what is outstanding") || refused(&e, "more than the outstanding amount"), "{e:?}");
     assert_eq!(outstanding(inv2).await.0, n("0"));
 
     // unallocate_dates_by_the_period_and_gives_back_once: settled on a day of the fourth month, which is then closed.
