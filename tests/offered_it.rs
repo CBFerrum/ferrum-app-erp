@@ -695,4 +695,37 @@ async fn scenario() {
     let e = k.invoke(&manager, unallocate("by-hand-2")).await.unwrap_err();
     assert!(refused(&e, "an app posts to the ledger"), "{e:?}");
     assert_eq!(outstanding(inv3).await.0, n("100.00"));
+
+    // an_app_settles_and_reverses_only_its_own_records (review 1): ERP's own receipt of 100.00 cannot be unsettled by an
+    // app, nor the invoice's entries reversed; the invoice stays Paid.
+    let inv4 = invoice().await;
+    let pe = json!({"company": cid.to_string(), "payment_type": "Receive", "customer": globex.to_string(), "bank_account": bank.to_string(), "paid_amount": "100.00",
+                    "references": [{"invoice": inv4.to_string(), "allocated_amount": "100.00"}]});
+    let pe = k.insert(&admin, "PaymentEntry", obj(pe)).await.unwrap();
+    let pe = uid(&k.submit(&admin, "PaymentEntry", uid(&pe["id"]), None).await.unwrap()["id"]);
+    assert_eq!(outstanding(inv4).await, (n("0"), "Paid".to_string()));
+    let e = call(
+        &k,
+        &vault,
+        &admin,
+        Invocation::new(
+            "accounting.company.unallocate",
+            json!({"id": cid.to_string(), "params": {"payment_entity": "PaymentEntry", "payment_id": pe.to_string(), "posting_date": today}}),
+        )
+        .key("own-1"),
+    )
+    .await
+    .unwrap_err();
+    assert!(refused(&e, "PaymentEntry is not a record of the calling app"), "{e:?}");
+    let e = call(
+        &k,
+        &vault,
+        &admin,
+        Invocation::new("accounting.company.reverse_entries", json!({"id": cid.to_string(), "params": {"source_entity": "SalesInvoice", "source_id": inv4.to_string()}}))
+            .key("own-2"),
+    )
+    .await
+    .unwrap_err();
+    assert!(refused(&e, "SalesInvoice is not a record of the calling app"), "{e:?}");
+    assert_eq!(outstanding(inv4).await, (n("0"), "Paid".to_string()), "still settled");
 }

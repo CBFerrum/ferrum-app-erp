@@ -63,8 +63,14 @@ fn amount(row: &Value, k: &str, i: usize) -> Result<Decimal> {
 /// entity this workspace has, and a record of it that exists.
 async fn source(hc: &mut HookCtx<'_>, params: &Value, entity_key: &str, id_key: &str) -> Result<(String, Uuid)> {
     let entity = text(params, entity_key).ok_or_else(|| Error::field(entity_key, "name the entity of the record it is for"))?.to_string();
-    if hc.ctx.schema.entity(&entity).is_none() {
+    let Some(ent) = hc.ctx.schema.entity(&entity) else {
         return Err(Error::field(entity_key, format!("{entity} is not an entity of this workspace")));
+    };
+    // An app posts, reverses and settles for its own records only: never ERP's documents nor another app's.
+    if let Some(app) = hc.ctx.app.as_deref()
+        && hc.kernel.hooks.package_owner(&ent.package) != Some(app)
+    {
+        return Err(Error::field(entity_key, format!("{entity} is not a record of the calling app")));
     }
     let source = uuid_of(params, id_key)?.ok_or_else(|| Error::field(id_key, "give the record's id"))?;
     match hc.kernel.get_tx(&sys(hc.ctx), hc.tx, &entity, source, false).await {
