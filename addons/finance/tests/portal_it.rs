@@ -158,6 +158,8 @@ async fn payments() {
         packages.extend(ferrum_finance::packages().expect("finance and automatic payments"));
         packages.extend(fake_payments::packages());
         hooks.app("finance", &[], ferrum_finance::register);
+        // Finance owns its packages, so the uses Automatic Payments declares are Finance's (as the server registers it).
+        hooks.own("finance", &ferrum_finance::packages().unwrap().iter().map(|p| p.name().to_string()).collect::<Vec<_>>());
         fake_payments::register(hooks);
     })
     .await;

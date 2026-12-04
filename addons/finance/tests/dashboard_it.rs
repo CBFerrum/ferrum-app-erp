@@ -119,7 +119,8 @@ async fn scenario() {
     let accounts = user("accounts@books.test", &["Accounts Manager", "Studio User"]).await;
     let make = |qty: &'static str, is_return: bool| {
         let (k, ctx) = (k.clone(), accounts.clone());
-        let doc = json!({"company": cid, "customer": customer, "is_return": is_return, "items": [{"item": unit, "qty": qty}]});
+        let doc = json!({"company": cid, "customer": customer, "is_return": is_return, "return_reason": if is_return { "goodwill" } else { "" },
+                         "items": [{"item": unit, "qty": qty}]});
         async move {
             let d = k.insert(&ctx, "SalesInvoice", obj(doc)).await.unwrap_or_else(|e| panic!("insert: {e:?}"));
             k.submit(&ctx, "SalesInvoice", uid(&d), None).await.unwrap_or_else(|e| panic!("submit: {e:?}"))

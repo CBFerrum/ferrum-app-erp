@@ -301,7 +301,7 @@ async fn scenario() {
     let d = t.get("Subscription", s).await;
     assert_eq!((d["cancellation_date"].clone(), d["cancel_at_period_end"].clone()), (Value::Null, json!(false)));
     let e = t.action("Subscription", s, "keep_subscription", json!({})).await.unwrap_err();
-    assert!(says(&e, "can be withdrawn") || says(&e, "condition"), "nothing to withdraw twice: {e}");
+    assert!(says(&e, "can be withdrawn") || says(&e, "is not available for this document"), "nothing to withdraw twice: {e}");
 
     // ── a_mid_period_pause_credits_and_resume_rebills_exactly ──
     let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
