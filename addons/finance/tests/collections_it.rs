@@ -208,7 +208,12 @@ async fn scenario() {
     let (_, inv6) = s.subscription(&c6, true).await;
     let col6 = s.collection(inv6).await.unwrap();
     let inv = t.get("SalesInvoice", inv6).await;
-    t.post("PaymentEntry", json!({"company": t.company, "payment_type": "Receive", "customer": c6, "paid_amount": "60", "references": [{"invoice": inv["id"], "allocated_amount": "60"}]})).await;
+    let bank = t.get("Company", t.company.parse().unwrap()).await["default_bank_account"].clone();
+    t.post(
+        "PaymentEntry",
+        json!({"company": t.company, "payment_type": "Receive", "customer": c6, "bank_account": bank, "paid_amount": "60", "references": [{"invoice": inv["id"], "allocated_amount": "60"}]}),
+    )
+    .await;
     s.upkeep().await;
     let tried = s.get(col6).await;
     assert_eq!(dec(&tried["tries"][0]["amount"]), n("40"), "only what is still owed");

@@ -439,9 +439,9 @@ async fn scenario() {
 
     // ── credit_notes_carry_to_the_next_invoice ──
     let who_owes = customer_named().await;
-    let s = sub(who_owes.clone(), m0, one(&pro_s, "1"), json!({"generate_invoice_days_before": 40})).await;
+    let s = sub(who_owes.clone(), m0, one(&pro_s, "1"), json!({})).await;
     let first = ids(&generate(s).await);
-    assert_eq!(first.len(), 1, "this month; next month's day is not yet within 40 days");
+    assert_eq!(first.len(), 1, "this month; next month's is billed on its day");
     let note = t
         .post(
             "SalesInvoice",
