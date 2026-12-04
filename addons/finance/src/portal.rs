@@ -158,7 +158,15 @@ async fn payment_method(k: &Kernel, user: &Ctx, sid: Uuid, key: &str) -> Result<
     let values = json!({"values": {"account": account, "customer": customer, "return_url": back, "make_default": true}});
     let ctx = sys(user);
     let url = match crate::collection::call(k, &ctx, &mut tx, crate::collection::SET_UP, values, Some(format!("method:{customer}:{key}"))).await {
-        Ok(m) => m.get("setup_url").cloned().unwrap_or(Value::Null),
+        // The create's answer may be the record as the gate shows it: the setup link is read back when it is not there.
+        Ok(m) => match m.get("setup_url").filter(|u| !u.is_null()) {
+            Some(u) => u.clone(),
+            None => {
+                let filters = json!([["id", "=", m.get("id")]]);
+                let found = crate::collection::call(k, &ctx, &mut tx, crate::collection::LIST, json!({"filters": filters, "limit": 1}), None).await?;
+                crate::collection::listed(&found).first().and_then(|x| x.get("setup_url").cloned()).unwrap_or(Value::Null)
+            }
+        },
         Err(Error::Conflict(_)) => {
             let filters = json!([["account", "=", account], ["customer", "=", customer], ["status", "=", "Pending"]]);
             let open = crate::collection::call(k, &ctx, &mut tx, crate::collection::LIST, json!({"filters": filters, "limit": 1}), None).await?;

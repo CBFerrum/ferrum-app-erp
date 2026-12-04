@@ -272,7 +272,7 @@ pub async fn next_start(tx: &mut Tx, tenant: Uuid, s: &Sub) -> Result<NaiveDate>
 
 /// The day after the claimed spans that run on without a gap from the first (`start` when none is claimed).
 fn frontier(start: NaiveDate, claimed: &[(NaiveDate, NaiveDate)]) -> NaiveDate {
-    let mut at = claimed.first().map_or(start, |c| c.0);
+    let mut at = claimed.first().map_or(start, |c| c.0.min(start));
     for (a, b) in claimed {
         if *a > at {
             break;

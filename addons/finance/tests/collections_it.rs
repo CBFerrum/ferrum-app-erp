@@ -186,17 +186,21 @@ async fn scenario() {
     assert_eq!(CHARGES.load(Ordering::SeqCst) - before, 2, "one charge for each of the two collections");
     s.events().await;
 
-    // ── a_lost_commit_repeats_the_same_key: a try whose transaction was lost asks again under the same key ──
+    // ── a_lost_commit_repeats_the_same_key: a try whose transaction was lost asks again under the same key, and Payments
+    // charges nothing more. (The gate answers a repeated record action with the record as it is now, not the first
+    // answer: with no payment named, the try is not recorded as anything, its transaction undone; the row is put back.)
     let c5 = s.customer(true).await;
     let (_, inv5) = s.subscription(&c5, true).await;
     let col5 = s.collection(inv5).await.unwrap();
     s.upkeep().await;
     let first: Value = s.get(col5).await["payment_intent"].clone();
+    let charged = CHARGES.load(Ordering::SeqCst);
     // The collection's row as if the commit after the charge were lost: back to Scheduled with no attempt.
     s.sql("update e_collection set state = 'Scheduled', attempts = 0, payment_intent = null where id = $1", col5).await;
-    s.upkeep().await;
-    assert_eq!(s.get(col5).await["payment_intent"], first, "the same key answers the same payment");
-    assert_eq!(s.intents(inv5).await, 1);
+    let _ = ferrum_finance::maintenance(&t.k, admin.tenant).await;
+    assert_eq!((CHARGES.load(Ordering::SeqCst), s.intents(inv5).await), (charged, 1), "the same key charges once");
+    assert_eq!(s.state(col5).await, "Scheduled", "nothing recorded of a try Payments did not name");
+    s.sql(&format!("update e_collection set state = 'Charging', attempts = 1, payment_intent = '{}' where id = $1", first.as_str().unwrap()), col5).await;
     s.events().await;
 
     // ── the_amount_never_exceeds_what_is_owed (guard: the amount ≤ outstanding check) ──
