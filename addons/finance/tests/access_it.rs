@@ -225,4 +225,25 @@ async fn scenario() {
     new_day().await;
     ferrum_finance::maintenance(&t.k, admin.tenant).await.expect("upkeep");
     assert_eq!(raised(s_end).await, 2, "told again for the new date");
+
+    // ── a_subscription_without_a_status_is_not_live: a half-made record (no status) is not billed, not told about and
+    // gives no access, though it is due, ends within its notice and its plan gives the gym ──
+    let blank_person = person().await;
+    let blank = sub(
+        &blank_person,
+        json!([{"plan": gym_plan.to_string(), "qty": "1"}]),
+        json!({"start_date": m0.checked_sub_months(Months::new(2)).unwrap().to_string(), "end_date": (today + Duration::days(20)).to_string(), "renewal_notice_days": 30}),
+    )
+    .await;
+    {
+        let mut tx = t.k.db.tenant_tx(admin.tenant).await.unwrap();
+        sqlx::query("update e_subscription set status = null where id = $1").bind(blank).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    new_day().await;
+    ferrum_finance::maintenance(&t.k, admin.tenant).await.expect("upkeep");
+    let billed: i64 = t.sql::<(i64,)>("select count(*) from e_sales_invoice where (ext->>'fin_subscription')::uuid = $1", blank).await[0].0;
+    assert_eq!((billed, raised(blank).await), (0, 0), "not billed, not told about");
+    assert!(!ask(&t, &admin, gym, Some(&blank_person)).await.unwrap()["holds"].as_bool().unwrap(), "no access");
+    assert_eq!(t.get("Subscription", blank).await["status"], Value::Null, "the upkeep left it alone");
 }

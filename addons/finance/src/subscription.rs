@@ -1168,12 +1168,14 @@ async fn resume(k: &Kernel, ctx: &Ctx, tx: &mut Tx, doc: &Doc, on: Option<NaiveD
 pub async fn upkeep(k: &Kernel, ctx: &Ctx) -> Result<()> {
     let today = ctx.today();
     let mut tx = k.db.tenant_tx(ctx.tenant).await?;
-    let due: Vec<Uuid> =
-        sqlx::query_scalar("select id from e_subscription where tenant_id = $1 and next_invoice_date <= $2 order by next_invoice_date, id limit 200")
-            .bind(ctx.tenant)
-            .bind(today)
-            .fetch_all(&mut *tx)
-            .await?;
+    let due: Vec<Uuid> = sqlx::query_scalar(
+        "select id from e_subscription where tenant_id = $1 and next_invoice_date <= $2 and status is not null \
+             order by next_invoice_date, id limit 200",
+    )
+    .bind(ctx.tenant)
+    .bind(today)
+    .fetch_all(&mut *tx)
+    .await?;
     let daily = claim_daily(&mut tx, ctx.tenant, "subscriptions", today).await?;
     tx.commit().await?;
     for sid in due {
@@ -1223,11 +1225,10 @@ pub async fn upkeep(k: &Kernel, ctx: &Ctx) -> Result<()> {
             tracing::warn!(tenant = %ctx.tenant, "subscription ending notices failed: {e}");
         }
         let mut tx = k.db.tenant_tx(ctx.tenant).await?;
-        let live: Vec<Uuid> =
-            sqlx::query_scalar("select id from e_subscription where tenant_id = $1 and coalesce(status, '') not in ('Cancelled', 'Completed')")
-                .bind(ctx.tenant)
-                .fetch_all(&mut *tx)
-                .await?;
+        let live: Vec<Uuid> = sqlx::query_scalar("select id from e_subscription where tenant_id = $1 and status not in ('Cancelled', 'Completed')")
+            .bind(ctx.tenant)
+            .fetch_all(&mut *tx)
+            .await?;
         tx.commit().await?;
         for sid in live {
             let mut tx = k.db.tenant_tx(ctx.tenant).await?;
@@ -1250,7 +1251,7 @@ async fn ending_notices(k: &Kernel, ctx: &Ctx) -> Result<()> {
     let today = ctx.today();
     let mut tx = k.db.tenant_tx(ctx.tenant).await?;
     let ending: Vec<Uuid> = sqlx::query_scalar(
-        "select id from e_subscription where tenant_id = $1 and end_date is not null and coalesce(status, '') not in ('Cancelled', 'Completed') \
+        "select id from e_subscription where tenant_id = $1 and end_date is not null and status not in ('Cancelled', 'Completed') \
          and coalesce(renewal_notice_days, 0) > 0 and end_date - renewal_notice_days::int <= $2 order by end_date, id",
     )
     .bind(ctx.tenant)
