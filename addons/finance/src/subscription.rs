@@ -1001,6 +1001,7 @@ async fn clear_pause(k: &Kernel, ctx: &Ctx, tx: &mut Tx, sid: Uuid) -> Result<()
     let mut v = Doc::new();
     v.insert("paused_from".into(), Value::Null);
     v.insert("resume_on".into(), Value::Null);
+    v.insert("paused_by_staff".into(), json!(false));
     k.set_values_tx(&sys(ctx), tx, "Subscription", sid, v).await
 }
 
@@ -1037,6 +1038,7 @@ async fn cancel(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<Vec<U
     let mut v = Doc::new();
     v.insert("cancellation_date".into(), json!(on.to_string()));
     v.insert("cancel_at_period_end".into(), json!(at_period_end));
+    v.insert("cancelled_by_staff".into(), json!(!hc.ctx.outside));
     if let Some(r) = params.get("reason").and_then(Value::as_str).filter(|r| !r.trim().is_empty()) {
         v.insert("cancellation_reason".into(), json!(r.chars().take(2000).collect::<String>()));
     }
@@ -1061,10 +1063,14 @@ async fn keep(hc: &mut HookCtx<'_>, doc: &Doc) -> Result<Vec<Uuid>> {
     let Some(c) = s.cancellation.filter(|c| s.at_period_end && *c >= today) else {
         return Err(Error::invalid("only a cancellation at the period end that has not taken effect can be withdrawn"));
     };
+    if hc.ctx.outside && b(doc, "cancelled_by_staff") {
+        return Err(Error::Forbidden("a cancellation the workspace set is withdrawn by the workspace".into()));
+    }
     let mut v = Doc::new();
     v.insert("cancellation_date".into(), Value::Null);
     v.insert("cancel_at_period_end".into(), json!(false));
     v.insert("cancellation_reason".into(), Value::Null);
+    v.insert("cancelled_by_staff".into(), json!(false));
     hc.kernel.set_values_tx(&sys(hc.ctx), hc.tx, "Subscription", sid, v).await?;
     let fresh = hc.kernel.get_tx(&sys(hc.ctx), hc.tx, "Subscription", sid, false).await?;
     let kept = load(hc.kernel, hc.ctx, hc.tx, &fresh).await?;
@@ -1117,6 +1123,7 @@ async fn pause(hc: &mut HookCtx<'_>, doc: &Doc, params: &Value) -> Result<Vec<Uu
     let mut v = Doc::new();
     v.insert("paused_from".into(), json!(from.to_string()));
     v.insert("resume_on".into(), resume_on.map(|r| json!(r.to_string())).unwrap_or(Value::Null));
+    v.insert("paused_by_staff".into(), json!(!hc.ctx.outside));
     hc.kernel.set_values_tx(&sys(hc.ctx), hc.tx, "Subscription", sid, v).await?;
     clear_pending(hc.kernel, hc.ctx, hc.tx, sid).await?;
     Ok(made)
@@ -1129,6 +1136,9 @@ async fn resume(k: &Kernel, ctx: &Ctx, tx: &mut Tx, doc: &Doc, on: Option<NaiveD
     let sid = id(doc, "id").ok_or_else(|| Error::internal("no id"))?;
     let s = load(k, ctx, tx, doc).await?;
     let Some(pf) = s.paused_from else { return Err(Error::invalid("this subscription is not paused")) };
+    if ctx.outside && b(doc, "paused_by_staff") {
+        return Err(Error::Forbidden("a pause the workspace set is ended by the workspace".into()));
+    }
     if ctx.outside && on.is_some() {
         return Err(Error::field("on", "a customer resumes today"));
     }

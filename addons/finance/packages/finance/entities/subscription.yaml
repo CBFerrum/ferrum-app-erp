@@ -76,6 +76,8 @@
     - {name: cancellation_reason, type: text, read_only: true, no_copy: true, label: Why Cancelled}
     - {name: paused_from, type: date, read_only: true, no_copy: true, label: Paused From}
     - {name: resume_on, type: date, read_only: true, no_copy: true, label: Resumes On, description: "Empty while paused: until it is resumed"}
+    - {name: paused_by_staff, type: check, read_only: true, no_copy: true, label: Paused by the Workspace, description: "The customer cannot end this pause"}
+    - {name: cancelled_by_staff, type: check, read_only: true, no_copy: true, label: Cancelled by the Workspace, description: "The customer cannot withdraw this cancellation"}
     - {name: pending_plans, type: table, of: SubscriptionPlanDetail, read_only: true, no_copy: true, label: Plans From the Change}
     - {name: pending_from, type: date, read_only: true, no_copy: true, label: Plans Change On}
     - {name: ending_notified_for, type: date, read_only: true, hidden: true, no_copy: true}

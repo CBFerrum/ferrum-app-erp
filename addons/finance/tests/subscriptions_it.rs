@@ -277,6 +277,19 @@ async fn scenario() {
     assert_eq!((r["cancellation_date"].clone(), ids(&r).len()), (json!((next - Duration::days(1)).to_string()), 0), "nothing credited: {r:?}");
     assert_eq!(t.get("Subscription", s).await["cancel_at_period_end"], json!(true));
 
+    // ── a_customer_does_not_undo_what_the_workspace_set (review 16) ──
+    let s = sub(customer_named().await, a, one(&seats_s, "1"), json!({})).await;
+    generate(s).await;
+    t.action("Subscription", s, "pause", json!({})).await.expect("the workspace pauses");
+    let e = t.k.run_action(&me, "Subscription", s, "resume", json!({})).await.unwrap_err();
+    assert!(says(&format!("{e:?}"), "a pause the workspace set is ended by the workspace"), "{e:?}");
+    let pf = t.get("Subscription", s).await["paused_from"].clone();
+    t.action("Subscription", s, "resume", json!({"on": pf})).await.expect("the workspace resumes it");
+    t.action("Subscription", s, "cancel_subscription", json!({"at_period_end": true})).await.expect("the workspace cancels at the end");
+    let e = t.k.run_action(&me, "Subscription", s, "keep_subscription", json!({})).await.unwrap_err();
+    assert!(says(&format!("{e:?}"), "a cancellation the workspace set is withdrawn by the workspace"), "{e:?}");
+    t.action("Subscription", s, "keep_subscription", json!({})).await.expect("the workspace withdraws it");
+
     // ── keep_withdraws_the_cancellation_and_rebills_credited_periods ──
     let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({"generate_invoice_days_before": 40})).await;
     let billed = ids(&generate(s).await);
