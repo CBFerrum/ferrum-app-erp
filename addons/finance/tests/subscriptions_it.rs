@@ -337,6 +337,53 @@ async fn scenario() {
     let rows: Vec<(NaiveDate, NaiveDate, bool)> = periods(s).await.into_iter().map(|p| (p.0, p.1, p.3)).collect();
     assert_eq!(rows, vec![(a, pf - Duration::days(1), false), (pf, m0 - Duration::days(1), true), (m0, next - Duration::days(1), false)]);
 
+    // ── a_period_owes_its_days_less_its_paused_days (review 2 and 4): one rule, whether the pause was set before or after
+    // the period's bill, and whether it was resumed inside the period, in a later one, or never. A 30-day month M at 300 a
+    // month (10 a day), paused from its 11th; every month from M to this one is billed. "Before" bills between the pause
+    // and the resume, as the upkeep would; "before, unbilled" resumes before billing ever reached the pause.
+    let thirty = plan("Thirty", svc, "300", json!({})).await;
+    let mut mm = m0.checked_sub_months(Months::new(1)).unwrap();
+    while (mm.checked_add_months(Months::new(1)).unwrap() - mm).num_days() != 30 {
+        mm = mm.checked_sub_months(Months::new(1)).unwrap();
+    }
+    let months = Decimal::from((m0.year() - mm.year()) * 12 + m0.month() as i32 - mm.month() as i32 + 1);
+    let (pf, inside, later) = (mm + Duration::days(10), mm + Duration::days(20), mm.checked_add_months(Months::new(1)).unwrap());
+    let billed_total = |id: Uuid| {
+        let t = &t;
+        async move {
+            t.sql::<(Decimal,)>(
+                "select coalesce(sum(grand_total), 0) from e_sales_invoice where (ext->>'fin_subscription')::uuid = $1 and docstatus < 2",
+                id,
+            )
+            .await[0]
+                .0
+        }
+    };
+    for (when, resumed, want) in [
+        ("before", Some(inside), n("300") * months - n("100")),
+        ("before", Some(later), n("300") * months - n("200")),
+        ("before", None, n("100")),
+        ("before, unbilled", Some(inside), n("300") * months - n("100")),
+        ("before, unbilled", Some(later), n("300") * months - n("200")),
+        ("after", Some(inside), n("300") * months - n("100")),
+        ("after", Some(later), n("300") * months - n("200")),
+        ("after", None, n("100")),
+    ] {
+        let s = sub(customer_named().await, mm, one(&thirty.to_string(), "1"), json!({})).await;
+        if when == "after" {
+            generate(s).await;
+        }
+        t.action("Subscription", s, "pause", json!({"from": pf.to_string()})).await.expect("paused");
+        if when == "before" {
+            generate(s).await;
+        }
+        if let Some(on) = resumed {
+            t.action("Subscription", s, "resume", json!({"on": on.to_string()})).await.expect("resumed");
+        }
+        generate(s).await;
+        assert_eq!(billed_total(s).await, want, "paused {when} the bill, resumed {resumed:?}: {:?}", periods(s).await);
+    }
+
     // ── cancelling_while_paused_credits_nothing_more ──
     let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
     generate(s).await;
