@@ -10,7 +10,6 @@ use common::*;
 use ferrum_kernel::Error;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 #[test]
 fn revenue_contracts() {
@@ -155,7 +154,7 @@ async fn scenario() {
     check(&t, &liability, &asset, "upkeep").await;
     let _ = inv;
 
-    // ── the_upkeep_and_a_company_run_recognise_once: the upkeep takes no lock of the company's run, so only the
+    // ── the_upkeep_and_a_run_recognise_once: the upkeep takes no lock of the run's, so only the
     // contract's own row lock keeps the two from both posting what is due ──
     let racer = uid(&t.post("RevenueContract", contract("365", year_of("365"))).await);
     {
@@ -164,10 +163,9 @@ async fn scenario() {
         tx.commit().await.unwrap();
     }
     let mut held = t.k.db.tenant_tx(t.ctx.tenant).await.unwrap();
-    let cid: Uuid = t.company.parse().unwrap();
-    t.k.run_action_tx(&t.ctx, &mut held, "Company", cid, "fin_recognise_contracts", &json!({"through": month_end.to_string()}))
-        .await
-        .expect("the company's run");
+    // Only the racer is held: the upkeep goes through the other contracts and reaches the racer while the run's change
+    // of it is not committed, where only recognise()'s lock of the contract makes it wait before it reads.
+    t.k.run_action_tx(&t.ctx, &mut held, "RevenueContract", racer, "recognise", &json!({"through": month_end.to_string()})).await.expect("the racer's run");
     let upkeep = {
         let (k, tenant) = (t.k.clone(), t.ctx.tenant);
         tokio::spawn(async move { ferrum_finance::maintenance(&k, tenant).await })
@@ -177,7 +175,10 @@ async fn scenario() {
     upkeep.await.unwrap().expect("upkeep");
     let r = t.get("RevenueContract", racer).await;
     assert_eq!(dec(&r["recognised_amount"]), ferrum_app_erp::deferred::earned(n("365"), start, end, month_end, 2), "{r:?}");
-    assert_eq!(t.sql::<(Decimal,)>(entries, racer).await[0].0, n("1"), "one recognition entry");
+    // Recognition and the contract asset it makes (nothing is billed) are two entries; a second recognition is a third.
+    let recognised =
+        "select count(*)::numeric from journal_entry where source_entity = 'RevenueContract' and source_id = $1 and memo like 'Revenue recognised%'";
+    assert_eq!(t.sql::<(Decimal,)>(recognised, racer).await[0].0, n("1"), "one recognition entry");
     check(&t, &liability, &asset, "upkeep and a company run").await;
 
     // ── erp-16: progress_is_recognised_and_lowering_it_takes_revenue_back ──
