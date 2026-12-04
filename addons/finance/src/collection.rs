@@ -296,12 +296,12 @@ async fn fail(k: &Kernel, ctx: &Ctx, tx: &mut Tx, c: &Doc, confirm: Option<Strin
     match confirm {
         Some(url) => {
             values.insert("confirm_link".into(), json!(url));
-            tell(k, ctx, tx, c, "finance.payment_needs_you", values).await
+            tell(k, ctx, tx, c, "finance_payments.payment_needs_you", values).await
         }
         None => {
             values.insert("reason".into(), json!(s(c, "last_reason")));
             values.insert("link".into(), json!(link));
-            tell(k, ctx, tx, c, "finance.payment_failed", values).await
+            tell(k, ctx, tx, c, "finance_payments.payment_failed", values).await
         }
     }
 }
@@ -392,7 +392,7 @@ async fn give_up(k: &Kernel, ctx: &Ctx, tx: &mut Tx, cid: Uuid) -> Result<()> {
             notify_user(tx, ctx.tenant, None, id(&inv, "created_by"), "Automatic payment ended", &body, "SalesInvoice", id(&inv, "id")).await?;
         }
     }
-    tell(k, ctx, tx, &c, "finance.payment_stopped", values).await
+    tell(k, ctx, tx, &c, "finance_payments.payment_stopped", values).await
 }
 
 async fn refresh_subscription(k: &Kernel, ctx: &Ctx, tx: &mut Tx, c: &Doc) -> Result<()> {
@@ -763,7 +763,7 @@ async fn notices(k: &Kernel, ctx: &Ctx) -> Result<()> {
             values.insert("invoice".into(), json!(s(&inv, "number")));
             values.insert("on".into(), json!(on.to_string()));
             values.insert("link".into(), json!(portal_link(k, ctx).await));
-            tell(k, ctx, &mut tx, &c, "finance.charge_ahead", values).await?;
+            tell(k, ctx, &mut tx, &c, "finance_payments.charge_ahead", values).await?;
             save(k, ctx, &mut tx, cid, json!({"notified_for": on.to_string()}), None).await
         }
         .await;

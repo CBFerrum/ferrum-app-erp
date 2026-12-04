@@ -217,7 +217,7 @@ async fn scenario() {
     s.events().await;
     let d = s.get(col7).await;
     assert_eq!((d["state"].clone(), d["next_attempt_on"].clone()), (json!("Failed"), json!((today + Duration::days(3)).to_string())), "3 days after the first");
-    assert_eq!(s.sent("finance.payment_failed", col7).await, 1);
+    assert_eq!(s.sent("finance_payments.payment_failed", col7).await, 1);
     for _ in 0..3 {
         s.sql("update e_collection set next_attempt_on = current_date where id = $1", col7).await;
         s.upkeep().await;
@@ -226,7 +226,7 @@ async fn scenario() {
     assert_eq!(s.state(col7).await, "Gave Up");
     let sd = t.get("Subscription", sub7).await;
     assert_eq!((sd["status"].clone(), sd["cancellation_date"].clone()), (json!("Cancelled"), json!(today.to_string())));
-    assert_eq!(s.sent("finance.payment_stopped", col7).await, 1);
+    assert_eq!(s.sent("finance_payments.payment_stopped", col7).await, 1);
 
     // ── requires_action_messages_and_counts ──
     fake_payments::set("action");
@@ -237,7 +237,7 @@ async fn scenario() {
     s.events().await;
     let d = s.get(col8).await;
     assert_eq!((d["state"].clone(), d["scheduled_failures"].clone()), (json!("Action Required"), json!(1)), "it counts as a refused try");
-    assert_eq!(s.sent("finance.payment_needs_you", col8).await, 1);
+    assert_eq!(s.sent("finance_payments.payment_needs_you", col8).await, 1);
 
     // ── an_event_twice_is_applied_once (guard: first_time) ──
     let ev: i64 = t
@@ -250,7 +250,7 @@ async fn scenario() {
     t.k.replay_event(&admin, ev).await.expect("delivered again");
     s.events().await;
     assert_eq!(s.get(col8).await["scheduled_failures"], json!(1), "not counted twice");
-    assert_eq!(s.sent("finance.payment_needs_you", col8).await, 1);
+    assert_eq!(s.sent("finance_payments.payment_needs_you", col8).await, 1);
 
     // ── an_action_required_intent_is_cancelled_before_a_new_try / a_void_is_waited_for_before_a_new_try ──
     let old8: Uuid = s.get(col8).await["payment_intent"].as_str().unwrap().parse().unwrap();
@@ -421,7 +421,7 @@ async fn scenario() {
     s.upkeep().await;
     s.new_day().await;
     s.upkeep().await;
-    assert_eq!(s.sent("finance.charge_ahead", col16).await, 1);
+    assert_eq!(s.sent("finance_payments.charge_ahead", col16).await, 1);
     assert_eq!(s.state(col16).await, "Scheduled", "not taken before its day");
 
     // ── a_reversed_capture_is_a_failed_try (review 15): a Paid collection whose payment is taken back is owed again ──

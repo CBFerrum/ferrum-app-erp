@@ -81,7 +81,7 @@ async fn scenario() {
     };
     let bill = |who: &str, it: &Value, qty: &str| t.post("SalesInvoice", json!({"company": c, "customer": who, "items": [{"item": it, "qty": qty}]}));
     let gate = |ctx: &Ctx, account: Uuid, op: &str, params: Value, key: &str| {
-        let inv = Invocation::new(&format!("accounting.stored_value_account.{op}"), json!({"id": account.to_string(), "params": params})).key(key);
+        let inv = Invocation::new(format!("accounting.stored_value_account.{op}"), json!({"id": account.to_string(), "params": params})).key(key);
         let (k, ctx) = (t.k.clone(), ctx.clone());
         async move { k.invoke(&ctx, inv).await.map(|r| r.result) }
     };
@@ -160,7 +160,7 @@ async fn scenario() {
     assert_eq!(balance(pack_account).await, Decimal::ZERO);
 
     // ── units_pay_only_covered_lines (guard: the covered-lines rule) ──
-    let more = issue(&classes.as_str().unwrap().to_string(), "3", Some(&ann), "i-4").await;
+    let more = issue(classes.as_str().unwrap(), "3", Some(&ann), "i-4").await;
     let mixed = t.post("SalesInvoice", json!({"company": c, "customer": ann, "items": [{"item": yoga, "qty": "1"}, {"item": other_work, "qty": "1"}]})).await;
     let e = gate(&admin, more, "redeem_held", json!({"invoice": mixed["id"], "units": "2"}), "u-4").await.unwrap_err();
     assert!(format!("{e:?}").contains("need 1 more"), "only the yoga line is covered: {e:?}");
@@ -168,7 +168,9 @@ async fn scenario() {
     assert_eq!((dec(&r["units"]), dec(&r["balance"])), (n("1"), n("2")), "{r:?}");
     assert_eq!(owed(&mixed).await, n("100"), "the other line is still owed");
 
-    // ── refund_held_gives_units_back_once ──
+    // ── refund_held_gives_units_back_once (the invoice paid in full first, so the note's credit is the customer's) ──
+    t.post("PaymentEntry", json!({"company": c, "payment_type": "Receive", "customer": ann, "paid_amount": "100", "references": [{"invoice": mixed["id"], "allocated_amount": "100"}]}))
+        .await;
     let note = t
         .post("SalesInvoice", json!({"company": c, "customer": ann, "is_return": true, "return_against": mixed["id"], "items": [{"item": yoga, "qty": "-1"}]}))
         .await;

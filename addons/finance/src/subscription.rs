@@ -1223,10 +1223,11 @@ pub async fn upkeep(k: &Kernel, ctx: &Ctx) -> Result<()> {
             tracing::warn!(tenant = %ctx.tenant, "subscription ending notices failed: {e}");
         }
         let mut tx = k.db.tenant_tx(ctx.tenant).await?;
-        let live: Vec<Uuid> = sqlx::query_scalar("select id from e_subscription where tenant_id = $1 and status not in ('Cancelled', 'Completed')")
-            .bind(ctx.tenant)
-            .fetch_all(&mut *tx)
-            .await?;
+        let live: Vec<Uuid> =
+            sqlx::query_scalar("select id from e_subscription where tenant_id = $1 and coalesce(status, '') not in ('Cancelled', 'Completed')")
+                .bind(ctx.tenant)
+                .fetch_all(&mut *tx)
+                .await?;
         tx.commit().await?;
         for sid in live {
             let mut tx = k.db.tenant_tx(ctx.tenant).await?;
@@ -1249,7 +1250,7 @@ async fn ending_notices(k: &Kernel, ctx: &Ctx) -> Result<()> {
     let today = ctx.today();
     let mut tx = k.db.tenant_tx(ctx.tenant).await?;
     let ending: Vec<Uuid> = sqlx::query_scalar(
-        "select id from e_subscription where tenant_id = $1 and end_date is not null and status not in ('Cancelled', 'Completed') \
+        "select id from e_subscription where tenant_id = $1 and end_date is not null and coalesce(status, '') not in ('Cancelled', 'Completed') \
          and coalesce(renewal_notice_days, 0) > 0 and end_date - renewal_notice_days <= $2 order by end_date, id",
     )
     .bind(ctx.tenant)

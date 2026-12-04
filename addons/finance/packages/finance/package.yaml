@@ -281,12 +281,14 @@ studio:
   - entity: NumberCard
     name: Finance receivables due
     record: {module: finance, format: decimal, description: "What customers owe on invoices past their due date, in each invoice's own currency",
-             spec: {entity: SalesInvoice, filters: [[docstatus, "=", 1], [status, "in", [Unpaid, Partly Paid]], [due_date, "<", today]], measures: [{fn: sum, field: outstanding_amount}]},
+             spec: {entity: SalesInvoice, filters: [[docstatus, "=", 1], [status, "in", [Unpaid, Partly Paid]]], measures: [{fn: sum, field: outstanding_amount}],
+                    date_range: {field: due_date, to: today-1d}},
              direction: Lower is better, sharing: roles, roles: [{role: Accounts Manager}, {role: Accounts User}]}
   - entity: NumberCard
     name: Finance payables due
     record: {module: finance, format: decimal, description: "What is owed to suppliers on bills past their due date, in each bill's own currency",
-             spec: {entity: PurchaseInvoice, filters: [[docstatus, "=", 1], [status, "in", [Unpaid, Partly Paid]], [due_date, "<", today]], measures: [{fn: sum, field: outstanding_amount}]},
+             spec: {entity: PurchaseInvoice, filters: [[docstatus, "=", 1], [status, "in", [Unpaid, Partly Paid]]], measures: [{fn: sum, field: outstanding_amount}],
+                    date_range: {field: due_date, to: today-1d}},
              direction: Lower is better, sharing: roles, roles: [{role: Accounts Manager}, {role: Accounts User}]}
   - entity: DashboardChart
     name: Finance revenue by month

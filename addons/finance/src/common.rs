@@ -46,7 +46,11 @@ pub fn opt_date(doc: &Doc, k: &str) -> Option<NaiveDate> {
 }
 
 pub fn int(doc: &Doc, k: &str) -> i64 {
-    doc.get(k).and_then(serde_json::Value::as_i64).unwrap_or(0)
+    match doc.get(k) {
+        Some(serde_json::Value::String(t)) => t.trim().parse().unwrap_or(0),
+        Some(v) => v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0),
+        None => 0,
+    }
 }
 
 /// `1,234.50`-style display of an amount.

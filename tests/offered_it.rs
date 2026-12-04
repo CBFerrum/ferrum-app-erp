@@ -425,10 +425,7 @@ async fn scenario() {
     assert!(refused(&e, "decimals"), "a fraction of a cent of USD is refused: {e:?}");
 
     // ── ERP-L: books, merged lines, reversals dated like their originals, settlements ──
-    let account = |name: &'static str| {
-        let find = find.clone();
-        async move { uid(&find("Account", json!({"company": cid.to_string(), "account_name": name})).await["id"]) }
-    };
+    let account = |name: &'static str| async move { uid(&find("Account", json!({"company": cid.to_string(), "account_name": name})).await["id"]) };
     // The standard chart has no depreciation accounts: an expense against a fixed asset stands for them.
     let (depreciation, accumulated) = (account("Administrative Expenses").await, account("Plant and Machinery").await);
     let (cash, sales) = (account("Cash").await, account("Sales").await);

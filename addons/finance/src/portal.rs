@@ -187,7 +187,9 @@ async fn list(k: &Kernel, user: &Ctx) -> Result<Value> {
             )
             .await?;
         for doc in found {
-            out.push(shown(k, user, &mut tx, &doc).await?);
+            // A found row carries no lines: the whole record, plans and all.
+            let whole = get(k, user, &mut tx, "Subscription", id(&doc, "id").unwrap_or_default()).await?;
+            out.push(shown(k, user, &mut tx, &whole).await?);
         }
     }
     tx.rollback().await?;

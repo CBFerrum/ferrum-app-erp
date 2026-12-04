@@ -204,7 +204,16 @@ async fn scenario() {
     ferrum_finance::maintenance(&t.k, admin.tenant).await.expect("upkeep");
     new_day().await;
     ferrum_finance::maintenance(&t.k, admin.tenant).await.expect("upkeep again");
-    assert_eq!(raised(s_end).await, 1, "once for its end date");
+    let seen = t.get("Subscription", s_end).await;
+    assert_eq!(
+        raised(s_end).await,
+        1,
+        "once for its end date: status {}, end {}, notice {}, notified for {}",
+        seen["status"],
+        seen["end_date"],
+        seen["renewal_notice_days"],
+        seen["ending_notified_for"]
+    );
     let payload: Value =
         t.sql::<(Value,)>("select payload from outbox where topic = 'finance.subscription_ending' and record_id = $1", s_end).await[0].0.clone();
     assert_eq!((payload["end_date"].clone(), payload["customer"].clone()), (json!(end.to_string()), json!(renewing)));

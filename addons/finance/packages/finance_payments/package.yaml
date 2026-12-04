@@ -41,7 +41,7 @@ overlays:
             returns: {type: object, properties: {collections: {type: array, items: {type: object, properties: {collection: {type: string, format: uuid}, state: {type: string}}}}}}
             completion: "What its submitted invoices still owe today is asked of Payments from the customer's saved method, committed with this receipt; the outcomes come later"
 messages:
-  - key: finance.payment_failed
+  - key: finance_payments.payment_failed
     label: A saved payment method was refused
     entity: Collection
     values: [amount, invoice, reason, next_try, link]
@@ -51,7 +51,7 @@ messages:
           subject: "We could not take your payment of {{ values.amount }}"
           body: "<p>We tried to take {{ values.amount }} for invoice {{ values.invoice }} from your saved payment method, and it was refused{% if values.reason %}: {{ values.reason }}{% endif %}.</p><p>We will try again on {{ values.next_try }}.{% if values.link %} To pay another way now, <a href=\"{{ values.link }}\">open your subscriptions</a>.{% endif %}</p>"
         inapp: {title: "Payment of {{ values.amount }} refused", text: "Next try on {{ values.next_try }}"}
-  - key: finance.payment_needs_you
+  - key: finance_payments.payment_needs_you
     label: A payment waits for the customer to confirm it
     entity: Collection
     values: [amount, invoice, confirm_link, next_try]
@@ -60,7 +60,7 @@ messages:
         email:
           subject: "Please confirm your payment of {{ values.amount }}"
           body: "<p>Your bank asks you to confirm the payment of {{ values.amount }} for invoice {{ values.invoice }}: <a href=\"{{ values.confirm_link }}\">confirm it</a>.</p><p>Otherwise we will try again on {{ values.next_try }}.</p>"
-  - key: finance.payment_stopped
+  - key: finance_payments.payment_stopped
     label: Payment tries ended
     entity: Collection
     values: [amount, invoice, tries, subscription, ended_on]
@@ -69,7 +69,7 @@ messages:
         email:
           subject: "We could not take {{ values.amount }}"
           body: "<p>We tried {{ values.tries }} times to take {{ values.amount }} for invoice {{ values.invoice }}.{% if values.subscription %} Your subscription {{ values.subscription }} ended on {{ values.ended_on }}.{% else %} The invoice is still open.{% endif %}</p>"
-  - key: finance.charge_ahead
+  - key: finance_payments.charge_ahead
     label: A payment will be taken soon
     entity: Collection
     values: [amount, invoice, on, link]

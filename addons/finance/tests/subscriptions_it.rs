@@ -23,7 +23,7 @@ version: 0.1.0
 label: Subscription Caller
 depends: [finance]
 uses:
-  - {capability: finance.subscription.cancel_subscription, version: '^0.2'}
+  - {capability: finance.subscription.cancel_subscription, version: '^0.3'}
 "#;
 
 #[test]
@@ -121,9 +121,8 @@ async fn scenario() {
 
     // ── actions_declare_their_params_and_contracts: every action reached through the gate with its parameters ──
     let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
-    let gate = |name: &str, params: Value, key: &str| {
-        Invocation::new(&format!("finance.subscription.{name}"), json!({"id": s.to_string(), "params": params})).key(key)
-    };
+    let gate =
+        |name: &str, params: Value, key: &str| Invocation::new(format!("finance.subscription.{name}"), json!({"id": s.to_string(), "params": params})).key(key);
     t.k.invoke(&admin, gate("generate_invoices", json!({"as_of": today.to_string()}), "d-1")).await.expect("generate_invoices {as_of}");
     t.k.invoke(&admin, gate("change_plans", json!({"plans": [{"plan": pro_s, "qty": "2", "price": "300"}], "when": "Next Period"}), "d-2"))
         .await
