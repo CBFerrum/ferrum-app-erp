@@ -281,13 +281,15 @@ async fn scenario() {
     let back = uid(&back);
     let line = s.t.get("DeliveryNote", back).await["items"][0]["id"].clone();
     s.t.k.update(&s.t.ctx, "DeliveryNote", back, obj(json!({"items": [{"id": line, "qty": "1"}]})), None).await.expect("one of the two");
-    let (stock0, cogs0) = (s.gl("Stock In Hand").await, s.gl("Cost of Goods Sold").await);
+    let (stock0, cogs0, adj0) = (s.gl("Stock In Hand").await, s.gl("Cost of Goods Sold").await, s.gl("Stock Adjustment").await);
     s.t.submit("DeliveryNote", back).await;
     assert_eq!(s.stock(ret, stores).await, (n("2"), n("24")), "one unit back at the new standard");
     assert_eq!(s.gl("Stock In Hand").await - stock0, n("12"), "stock up by 12.00, not the 10.00 it left at");
     // The return takes back the cost the sale booked (10.00); the 2.00 the standard adds is the variance, by the
     // engine's one rule (packets/erp-11/BRIEF.md section 2: returns at an old cost fall under it).
     assert_eq!(s.gl("Cost of Goods Sold").await - cogs0, n("-10"), "cost of sales down by what the sale took");
+    // A delivery note names no variance account of its own: the difference goes to the company's Stock Adjustment.
+    assert_eq!(s.gl("Stock Adjustment").await - adj0, n("-2"), "the 2.00 the new standard adds is a variance (a credit)");
     s.check("returned at 12").await;
 
     // ── Moving average is untouched: no standard row, no difference ──
