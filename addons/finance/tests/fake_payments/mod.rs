@@ -164,7 +164,9 @@ impl DocHook for Methods {
             // The receipt Payments books (S1's posting): a payment entry allocated to the invoice.
             let inv = hc.kernel.get_tx(&sys(hc.ctx), hc.tx, "SalesInvoice", invoice, false).await?;
             let amount = d(params.as_object().unwrap_or(&Doc::new()), "amount");
+            let co = hc.kernel.get_tx(&sys(hc.ctx), hc.tx, "Company", id(&inv, "company").unwrap_or_default(), false).await?;
             let pe = json!({"company": inv.get("company"), "payment_type": "Receive", "customer": inv.get("customer"), "paid_amount": amount.to_string(),
+                            "bank_account": co.get("default_bank_account"),
                             "references": [{"invoice": invoice, "allocated_amount": amount.to_string()}]});
             let e = elevated(hc.ctx);
             let pe = hc.kernel.insert_tx(&e, hc.tx, "PaymentEntry", pe.as_object().cloned().unwrap_or_default()).await?;

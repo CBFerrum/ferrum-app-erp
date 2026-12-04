@@ -315,20 +315,24 @@ async fn scenario() {
     assert_eq!(total(credit[0]).await + total(rebill[0]).await, Decimal::ZERO, "credited and billed again to the cent");
     assert_eq!(t.get("Subscription", s).await["paused_from"], Value::Null);
 
-    // ── a_pause_from_next_period_bills_nothing_until_resumed ──
+    // ── a_pause_from_next_period_bills_nothing_until_resumed: with no `from`, the pause begins at the next period's
+    // start (the design's earliest: after today's period and after what is billed); resumed five days into it, the
+    // paused days are claimed and the rest of that period is billed prorated ──
     let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({"generate_invoice_days_before": 40})).await;
     let r = t.action("Subscription", s, "pause", json!({})).await.expect("paused from the next period");
-    assert_eq!(r["paused_from"], json!(m0.to_string()), "the first period not invoiced: {r:?}");
+    assert_eq!(r["paused_from"], json!(next.to_string()), "the next period's start: {r:?}");
     let made = ids(&generate(s).await);
-    assert_eq!(made.len(), 2, "only the months before the pause");
+    assert_eq!(made.len(), 3, "only the months before the pause");
     let d = t.get("Subscription", s).await;
     assert_eq!(d["next_invoice_date"], Value::Null, "nothing until it is resumed");
-    let r = t.action("Subscription", s, "resume", json!({"on": next.to_string()})).await.expect("resumed");
+    let on = next + Duration::days(5);
+    let r = t.action("Subscription", s, "resume", json!({"on": on.to_string()})).await.expect("resumed");
     assert_eq!(ids(&r).len(), 0);
     let rows = periods(s).await;
-    assert!(rows.iter().any(|p| p.3 && p.0 == m0 && p.1 == next - Duration::days(1)), "the paused month is claimed, never billed: {rows:?}");
+    assert!(rows.iter().any(|p| p.3 && p.0 == next && p.1 == on - Duration::days(1)), "the paused days are claimed, never billed: {rows:?}");
     let made = ids(&generate(s).await);
-    assert_eq!((made.len(), total(made[0]).await), (1, n("310")), "billing goes on from the resume");
+    let days = Decimal::from((next.checked_add_months(Months::new(1)).unwrap() - next).num_days());
+    assert_eq!(total(made[0]).await, (n("310") * (days - Decimal::from(5)) / days).round_dp(2), "billing goes on from the resume");
 
     // ── a_scheduled_resume_happens_once ──
     let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
