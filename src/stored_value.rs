@@ -1084,6 +1084,42 @@ async fn covered(ctx: &Ctx, tx: &mut Tx, k: &Kernel, kd: &Kind, invoice: Uuid) -
     Ok(lines - used)
 }
 
+/// The units a credit note may still give back onto `account` (call it under the account's lock): the units of the
+/// kind's items its lines return, less what was given back for it already, and never more than the units of `account`
+/// that paid the sale it returns, less what every credit note of that sale gave back.
+async fn units_left(ctx: &Ctx, tx: &mut Tx, k: &Kernel, kd: &Kind, account: Uuid, note: Uuid) -> Result<Decimal> {
+    let cn = get(k, ctx, tx, "SalesInvoice", note).await?;
+    let returned: Decimal =
+        rows(&cn, "items").iter().filter(|r| id(r, "item").is_some_and(|i| kd.items.contains(&i))).map(crate::util::stock_qty).sum::<Decimal>().abs();
+    let live = "not exists (select 1 from stored_value_entry r where r.tenant_id = e.tenant_id and r.reversal_of = e.id)";
+    let given: Decimal = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "select coalesce(sum(e.amount), 0) from stored_value_entry e where e.tenant_id = $1 and e.account_id = $2 and e.against_id = $3 \
+         and e.entry_type = 'refund' and {live}"
+    )))
+    .bind(ctx.tenant)
+    .bind(account)
+    .bind(note)
+    .fetch_one(&mut **tx)
+    .await?;
+    let mut left = returned - given;
+    if let Some(original) = id(&cn, "return_against") {
+        let invoices = table(ctx, "SalesInvoice")?;
+        let (redeemed, refunded): (Decimal, Decimal) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "select coalesce(-sum(e.amount) filter (where e.entry_type = 'redeem' and e.against_id = $3), 0), \
+                    coalesce(sum(e.amount) filter (where e.entry_type = 'refund' and e.against_id in \
+                        (select id from {invoices} where tenant_id = $1 and return_against = $3)), 0) \
+             from stored_value_entry e where e.tenant_id = $1 and e.account_id = $2 and {live}"
+        )))
+        .bind(ctx.tenant)
+        .bind(account)
+        .bind(original)
+        .fetch_one(&mut **tx)
+        .await?;
+        left = left.min(redeemed - refunded);
+    }
+    Ok(left.max(Decimal::ZERO))
+}
+
 /// A stored value payment: a customer's receipt that pays their invoices from an account, or a
 /// refund to a customer back onto one (or onto new store credit), in the company's currency.
 pub(crate) async fn check_payment(hc: &mut HookCtx<'_>, doc: &Doc, co: &Company) -> Result<()> {
@@ -1233,6 +1269,15 @@ pub(crate) async fn payment_submitted(hc: &mut HookCtx<'_>, doc: &Doc, co: &Comp
         }
     };
     let amount = if kd.units { d(doc, "stored_value_units") } else { paid };
+    if kd.units
+        && id(doc, "stored_value_account").is_some()
+        && let Some(note) = against
+    {
+        let left = units_left(ctx, hc.tx, k, &kd, acc.id, note).await?;
+        if amount > left {
+            return Err(Error::field("stored_value_units", format!("the credit note gives back at most {} more", left.normalize())));
+        }
+    }
     let m = Move { entry_type: "refund", amount, value: paid, on: Some(on), source, against, journal, ..Default::default() };
     record(k, ctx, hc.tx, &mut acc, &kd, op, m).await?;
     Ok(())
@@ -1807,8 +1852,12 @@ async fn refund_held(k: &Kernel, ctx: &Ctx, tx: &mut Tx, account: Uuid, params: 
     }
     let (acc, kd) = held_for(k, ctx, tx, account, id(&cn, "customer"), "credit_note").await?;
     let units = amount_param(params, "units")?;
-    if kd.units && units.is_none() {
-        return Err(Error::field("units", "how many units come back"));
+    if kd.units {
+        let Some(u) = units else { return Err(Error::field("units", "how many units come back")) };
+        let left = units_left(ctx, tx, k, &kd, acc.id, note).await?;
+        if u > left {
+            return Err(Error::field("units", format!("the credit note gives back at most {} more", left.normalize())));
+        }
     }
     let credit = -d(&cn, "outstanding_amount");
     let paid = amount_param(params, "amount")?.unwrap_or(credit);
@@ -1821,34 +1870,27 @@ async fn refund_held(k: &Kernel, ctx: &Ctx, tx: &mut Tx, account: Uuid, params: 
     Ok(json!({"payment": pid, "entry": op, "balance": money(after.balance())}))
 }
 
-/// The units a refund back onto stored value takes: those given, else, onto an account of units, the units that paid
-/// the original sale (`make_refund`; check_payment refuses a units refund without them).
+/// The units a refund back onto stored value takes: those given, else, onto an account of units, the units the credit
+/// note returns and may still give back (`units_left`; the refund's submit checks it again under the account's lock).
 pub(crate) async fn refund_units(
     k: &Kernel,
     ctx: &Ctx,
     tx: &mut Tx,
     account: Option<Uuid>,
-    original: Option<Uuid>,
+    note: Option<Uuid>,
     given: Option<Decimal>,
 ) -> Result<Option<Decimal>> {
     if given.is_some() {
         return Ok(given);
     }
-    let (Some(account), Some(original)) = (account, original) else { return Ok(None) };
+    let (Some(account), Some(note)) = (account, note) else { return Ok(None) };
     let acc = current(ctx, tx, account).await?;
-    if !kind(k, ctx, tx, acc.kind).await?.units {
+    let kd = kind(k, ctx, tx, acc.kind).await?;
+    if !kd.units {
         return Ok(None);
     }
-    let used: Decimal = sqlx::query_scalar(
-        "select coalesce(-sum(e.amount), 0) from stored_value_entry e where e.tenant_id = $1 and e.account_id = $2 and e.against_id = $3 and e.entry_type = 'redeem' \
-         and not exists (select 1 from stored_value_entry r where r.tenant_id = e.tenant_id and r.reversal_of = e.id)",
-    )
-    .bind(ctx.tenant)
-    .bind(account)
-    .bind(original)
-    .fetch_one(&mut **tx)
-    .await?;
-    Ok((used > Decimal::ZERO).then_some(used))
+    let left = units_left(ctx, tx, k, &kd, account, note).await?;
+    Ok((left > Decimal::ZERO).then_some(left))
 }
 
 /// `selling.sales_invoice.stored_value_options`: the accounts the invoice's customer holds that can pay it now,

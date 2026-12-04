@@ -174,6 +174,10 @@ async fn scenario() {
         .await;
     let e = gate(&admin, more, "refund_held", json!({"credit_note": note["id"]}), "b-1").await.unwrap_err();
     assert!(format!("{e:?}").contains("how many units come back"), "{e:?}");
+    // never more units than the note returns (review 5)
+    let e = gate(&admin, more, "refund_held", json!({"credit_note": note["id"], "units": "50"}), "b-0").await.unwrap_err();
+    assert!(format!("{e:?}").contains("the credit note gives back at most 1 more"), "{e:?}");
+    assert_eq!(balance(more).await, n("2"));
     let back = gate(&admin, more, "refund_held", json!({"credit_note": note["id"], "units": "1"}), "b-2").await.expect("back onto the pack");
     assert_eq!(dec(&back["balance"]), n("3"));
     let again = gate(&admin, more, "refund_held", json!({"credit_note": note["id"], "units": "1"}), "b-2").await.expect("the same key");
@@ -181,20 +185,33 @@ async fn scenario() {
     assert!(gate(&admin, more, "refund_held", json!({"credit_note": note["id"], "units": "1"}), "b-3").await.is_err(), "nothing left on the note");
     assert_eq!(balance(more).await, n("3"));
 
-    // ── make_refund_onto_a_units_account_takes_units ──
+    // ── make_refund_gives_back_the_units_the_note_returns_once (review 3): two classes paid a sale; a note returning one
+    // gives back one, a second note one more, and never more than were redeemed for the sale ──
     let paid_by_pack = bill(&ann, &yoga, "2").await;
     gate(&admin, more, "redeem_held", json!({"invoice": paid_by_pack["id"]}), "u-6").await.expect("two classes");
-    let returned = t
-        .post(
-            "SalesInvoice",
-            json!({"company": c, "customer": ann, "is_return": true, "return_against": paid_by_pack["id"], "items": [{"item": yoga, "qty": "-2"}]}),
-        )
-        .await;
-    let made = t.action("SalesInvoice", returned["id"].as_str().unwrap().parse().unwrap(), "make_refund", json!({})).await.expect("refund drafted");
-    let draft = t.get("PaymentEntry", made["id"].as_str().unwrap().parse().unwrap()).await;
-    assert_eq!((draft["stored_value_account"].clone(), dec(&draft["stored_value_units"])), (json!(more.to_string()), n("2")), "the units that paid the sale");
+    assert_eq!(balance(more).await, n("1"));
+    let refund = |note: &serde_json::Map<String, Value>, params: Value| {
+        let (t, note) = (&t, uid(note));
+        async move {
+            let made = t.action("SalesInvoice", note, "make_refund", params).await.expect("refund drafted");
+            t.get("PaymentEntry", made["id"].as_str().unwrap().parse().unwrap()).await
+        }
+    };
+    let one_back = || t.post("SalesInvoice", json!({"company": c, "customer": ann, "is_return": true, "return_against": paid_by_pack["id"], "items": [{"item": yoga, "qty": "-1"}]}));
+    let first_note = one_back().await;
+    let draft = refund(&first_note, json!({})).await;
+    assert_eq!((draft["stored_value_account"].clone(), dec(&draft["stored_value_units"])), (json!(more.to_string()), n("1")), "the one class the note returns");
     t.submit("PaymentEntry", uid(&draft)).await;
-    assert_eq!(balance(more).await, n("3"), "they came back");
+    assert_eq!(balance(more).await, n("2"));
+    let second_note = one_back().await;
+    let too_many = refund(&second_note, json!({"units": "2"})).await;
+    let e = t.k.submit(&admin, "PaymentEntry", uid(&too_many), None).await.unwrap_err();
+    assert!(format!("{e:?}").contains("the credit note gives back at most 1 more"), "{e:?}");
+    assert_eq!(balance(more).await, n("2"), "nothing came back");
+    let draft = refund(&second_note, json!({})).await;
+    assert_eq!(dec(&draft["stored_value_units"]), n("1"));
+    t.submit("PaymentEntry", uid(&draft)).await;
+    assert_eq!(balance(more).await, n("3"), "two classes back for two returned, no more");
 
     // ── options_list_usable_accounts_earliest_expiring_first ──
     let soon = issue(&credit_kind, "30", Some(&ann), "i-5").await;

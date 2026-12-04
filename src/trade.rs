@@ -1734,7 +1734,7 @@ impl DocHook for InvoiceHook {
                             None => None,
                         };
                         let account = (field == "stored_value_account").then_some(v);
-                        if let Some(units) = crate::stored_value::refund_units(hc.kernel, hc.ctx, hc.tx, account, id(doc, "return_against"), given).await? {
+                        if let Some(units) = crate::stored_value::refund_units(hc.kernel, hc.ctx, hc.tx, account, Some(iid), given).await? {
                             input.insert("stored_value_units".into(), json!(units.to_string()));
                         }
                     }
