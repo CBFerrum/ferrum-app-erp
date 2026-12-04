@@ -2198,8 +2198,8 @@ async fn scenario() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    assert_eq!(ferrum_domain::countries::backfill(&mut tx, t.ctx.tenant, "Company").await.unwrap(), Vec::<String>::new());
-    assert_eq!(ferrum_domain::countries::backfill(&mut tx, t.ctx.tenant, "Address").await.unwrap(), vec!["Atlantis".to_string()]);
+    assert_eq!(ferrum_domain::countries::backfill(&t.ctx, &mut tx, "Company").await.unwrap(), Vec::<String>::new());
+    assert_eq!(ferrum_domain::countries::backfill(&t.ctx, &mut tx, "Address").await.unwrap(), vec!["Atlantis".to_string()]);
     tx.commit().await.unwrap();
     assert_eq!((t.get("Company", gmbh).await["country_code"].clone(), t.get("Company", cid).await["country_code"].clone()), (json!("DE"), json!("IN")));
     assert_eq!(

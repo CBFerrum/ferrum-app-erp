@@ -76,7 +76,7 @@ async fn scenario() {
         }
     };
     let (ann_c, ann) = person("ann@portal.test", "Ann").await;
-    let (bob_c, bob) = person("bob@portal.test", "Bob").await;
+    let (bob_c, _bob) = person("bob@portal.test", "Bob").await;
     let sub = |customer: &str| {
         let v =
             json!({"company": c, "customer": customer, "start_date": a.to_string(), "billing_anchor": a.to_string(), "plans": [{"plan": basic, "qty": "1"}]});

@@ -89,7 +89,7 @@ async fn scenario() {
         let t = &t;
         async move { dec(&t.get("StoredValueAccount", a).await["balance"]) }
     };
-    let owed = |i: &Value| {
+    let owed = |i: &serde_json::Map<String, Value>| {
         let (t, i) = (&t, i["id"].as_str().unwrap().parse::<Uuid>().unwrap());
         async move { dec(&t.get("SalesInvoice", i).await["outstanding_amount"]) }
     };
