@@ -104,8 +104,18 @@ impl DocHook for Methods {
         if let Some(o) = open {
             return Err(Error::Conflict(format!("a setup for this customer is already open: {o}")));
         }
+        let sets_up: bool = sqlx::query_scalar("select coalesce(sets_up, false) from e_payment_account where tenant_id = $1 and id = $2")
+            .bind(hc.ctx.tenant)
+            .bind(id(doc, "account"))
+            .fetch_optional(&mut **hc.tx)
+            .await?
+            .unwrap_or(false);
+        if !sets_up {
+            return Err(Error::field("account", "this payment account cannot save a method without a payment"));
+        }
         doc.insert("status".into(), json!("Pending"));
         doc.insert("setup_url".into(), json!(format!("https://pay.test/setup/{}", Uuid::now_v7())));
+        doc.insert("setup_expires_at".into(), json!((chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339()));
         Ok(())
     }
 
@@ -115,6 +125,9 @@ impl DocHook for Methods {
         }
         if !GRANT.load(Ordering::SeqCst) {
             return Err(Error::Forbidden("finance holds no grant to charge saved methods on this account".into()));
+        }
+        if s(doc, "status") == Some("Removing") {
+            return Err(Error::invalid("remove is under way"));
         }
         if s(doc, "status") != Some("Active") {
             return Err(Error::invalid("this method is not active"));
@@ -171,9 +184,6 @@ impl DocHook for Intents {
     async fn action(&self, hc: &mut HookCtx<'_>, name: &str, doc: &Doc, _: &Value) -> Result<Option<Value>> {
         if name != "void" {
             return Ok(None);
-        }
-        if s(doc, "status") == Some("Captured") {
-            return Err(Error::invalid("money was taken: ask a refund"));
         }
         let iid = id(doc, "id").ok_or_else(|| Error::internal("no id"))?;
         sqlx::query("update e_payment_intent set closing = 'Void' where id = $1").bind(iid).execute(&mut **hc.tx).await?;

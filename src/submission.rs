@@ -180,7 +180,7 @@ mod tests {
         let serve = async |answer: Option<&'static [u8]>| {
             let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let at = l.local_addr().unwrap();
-            tokio::spawn(async move {
+            ferrum_kernel::Trace::spawn(async move {
                 let (mut s, _) = l.accept().await.unwrap();
                 let mut buf = [0u8; 1024];
                 let _ = s.read(&mut buf).await;

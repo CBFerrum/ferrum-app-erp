@@ -9,6 +9,7 @@
     - {name: capture, type: select, options: [Automatic, Manual], default: Automatic}
     - {name: sets_up, type: check}
     - {name: saves_methods, type: check}
+    - {name: disabled, type: check}
 
 - name: PaymentMethod
   label: Payment Method
@@ -23,6 +24,7 @@
     - {name: status, type: select, options: [Pending, Active, Removing, Removed, Expired, Failed], default: Active}
     - {name: is_default, type: check}
     - {name: setup_url, type: data}
+    - {name: setup_expires_at, type: datetime}
     - {name: return_url, type: data}
     - {name: make_default, type: check}
   actions:
@@ -66,6 +68,7 @@
     - name: void
       label: Void
       permission: write
+      condition: "doc.status == 'Open' || doc.status == 'Awaiting Payer' || doc.status == 'Authorized' || doc.status == 'Processing'"
       hidden: true
       params:
         - {name: reason}

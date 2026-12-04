@@ -258,14 +258,38 @@ async fn record_change(tx: &mut Tx, tenant: Uuid, sub: Uuid, from: NaiveDate, be
     Ok(())
 }
 
-/// The first day not billed yet.
+/// The first day not billed yet: the day after the claimed days that run on from the first one. A pause resumed
+/// before billing reached it is claimed ahead (`resume`), and the days before it stay to be billed.
 pub async fn next_start(tx: &mut Tx, tenant: Uuid, s: &Sub) -> Result<NaiveDate> {
-    let last: Option<NaiveDate> = sqlx::query_scalar("select max(period_end) from fin_subscription_period where tenant_id = $1 and subscription_id = $2")
+    let claimed: Vec<(NaiveDate, NaiveDate)> =
+        sqlx::query_as("select period_start, period_end from fin_subscription_period where tenant_id = $1 and subscription_id = $2 order by period_start")
+            .bind(tenant)
+            .bind(s.id)
+            .fetch_all(&mut **tx)
+            .await?;
+    Ok(frontier(s.billing_start, &claimed))
+}
+
+/// The day after the claimed spans that run on without a gap from the first (`start` when none is claimed).
+fn frontier(start: NaiveDate, claimed: &[(NaiveDate, NaiveDate)]) -> NaiveDate {
+    let mut at = claimed.first().map_or(start, |c| c.0);
+    for (a, b) in claimed {
+        if *a > at {
+            break;
+        }
+        at = at.max(*b + Duration::days(1));
+    }
+    at
+}
+
+/// The first claimed day after `start` (a pause claimed ahead of billing), where a period billed from `start` ends.
+async fn claimed_after(tx: &mut Tx, tenant: Uuid, sub: Uuid, start: NaiveDate) -> Result<Option<NaiveDate>> {
+    Ok(sqlx::query_scalar("select min(period_start) from fin_subscription_period where tenant_id = $1 and subscription_id = $2 and period_start > $3")
         .bind(tenant)
-        .bind(s.id)
+        .bind(sub)
+        .bind(start)
         .fetch_one(&mut **tx)
-        .await?;
-    Ok(last.map(|l| l + Duration::days(1)).unwrap_or(s.billing_start))
+        .await?)
 }
 
 /// The billed part of the period starting at `start` (cut at the stop date) and its share of a
@@ -416,8 +440,15 @@ pub async fn generate(k: &Kernel, ctx: &Ctx, tx: &mut Tx, doc: &Doc, as_of: Naiv
         if let Some(pf) = s.pending_from.filter(|pf| start >= *pf) {
             s = apply_pending(k, ctx, tx, &s, pf).await?;
         }
+        // A period ends before a pause (still set, or claimed ahead by a resume): those days are not billed.
+        let mut p = s.period_from(start);
+        for cut in [s.paused_from, claimed_after(tx, ctx.tenant, s.id, start).await?].into_iter().flatten() {
+            if cut > start {
+                p.end = p.end.min(cut - Duration::days(1));
+            }
+        }
         if let Some(pu) = s.prepaid_until.filter(|pu| start <= *pu) {
-            let mut end = s.period_from(start).end.min(pu);
+            let mut end = p.end.min(pu);
             if let Some(stop) = s.stop() {
                 end = end.min(stop);
             }
@@ -425,10 +456,9 @@ pub async fn generate(k: &Kernel, ctx: &Ctx, tx: &mut Tx, doc: &Doc, as_of: Naiv
             if !claim(tx, ctx.tenant, s.id, start, end, false).await? {
                 break;
             }
-            start = end + Duration::days(1);
+            start = next_start(tx, ctx.tenant, &s).await?;
             continue;
         }
-        let p = s.period_from(start);
         let invoice_date = p.start - Duration::days(s.days_before);
         if invoice_date > as_of {
             break;
@@ -472,7 +502,7 @@ pub async fn generate(k: &Kernel, ctx: &Ctx, tx: &mut Tx, doc: &Doc, as_of: Naiv
             apply_credits(k, ctx, tx, &s, i).await?;
         }
         made.extend(inv);
-        start = end + Duration::days(1);
+        start = next_start(tx, ctx.tenant, &s).await?;
     }
     Ok(made)
 }
@@ -1107,10 +1137,11 @@ async fn resume(k: &Kernel, ctx: &Ctx, tx: &mut Tx, doc: &Doc, on: Option<NaiveD
         return Err(Error::field("on", "is before the pause began"));
     }
     let ns = next_start(tx, ctx.tenant, &s).await?;
-    if on > ns {
-        // ponytail: assumes billing reached the pause (ns == paused_from), as the default pause does; a pause set far
-        // ahead and resumed before billing reaches it leaves [ns, paused_from) unbilled.
-        claim(tx, ctx.tenant, sid, ns, on - Duration::days(1), true).await?;
+    // Billing may not have reached the pause yet: only the paused days are claimed; those before it are billed as
+    // they come (`generate` ends a period at the claim).
+    let paused = ns.max(pf);
+    if on > paused {
+        claim(tx, ctx.tenant, sid, paused, on - Duration::days(1), true).await?;
     }
     let mut made = vec![];
     if on < ns {

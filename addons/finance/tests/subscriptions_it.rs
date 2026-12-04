@@ -321,6 +321,22 @@ async fn scenario() {
         assert_eq!(resumed, 1, "once");
     }
 
+    // ── a_pause_ahead_of_billing_resumed_bills_the_days_before_it ──
+    // Nothing billed yet (from `a`); paused from the 16th of `a`'s month, resumed on the first of this month: the 15 days
+    // before the pause and this month are billed, the paused days never.
+    let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
+    let pf = a + Duration::days(15);
+    t.action("Subscription", s, "pause", json!({"from": pf.to_string()})).await.expect("paused ahead of billing");
+    let r = t.action("Subscription", s, "resume", json!({"on": m0.to_string()})).await.expect("resumed before billing reached the pause");
+    assert_eq!(ids(&r).len(), 0, "nothing was billed, nothing to bill again");
+    let made = ids(&generate(s).await);
+    let a_days = Decimal::from((a.checked_add_months(Months::new(1)).unwrap() - a).num_days());
+    assert_eq!(made.len(), 2, "the days before the pause, then this month: {:?}", periods(s).await);
+    assert_eq!(total(made[0]).await, (n("310") * Decimal::from(15) / a_days).round_dp(2), "15 days of {a_days}");
+    assert_eq!(total(made[1]).await, n("310"), "this month whole");
+    let rows: Vec<(NaiveDate, NaiveDate, bool)> = periods(s).await.into_iter().map(|p| (p.0, p.1, p.3)).collect();
+    assert_eq!(rows, vec![(a, pf - Duration::days(1), false), (pf, m0 - Duration::days(1), true), (m0, next - Duration::days(1), false)]);
+
     // ── cancelling_while_paused_credits_nothing_more ──
     let s = sub(customer_named().await, a, one(&pro_s, "1"), json!({})).await;
     generate(s).await;
