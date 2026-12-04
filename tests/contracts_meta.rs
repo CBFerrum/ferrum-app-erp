@@ -207,3 +207,19 @@ fn de() {
 fn india() {
     check("india");
 }
+
+/// Review 7: steps that submit a stock document (and so post to the ledger) are decisions, never harmless for an agent.
+#[test]
+fn stock_posting_steps_are_decisions() {
+    for (package, entity, action) in [
+        ("wms", "Shipment", "hand_over"),
+        ("wms", "InboundShipment", "close_receipt"),
+        ("wms", "ReturnAuthorization", "receive"),
+        ("mes", "ProductionRun", "record_event"),
+    ] {
+        let p = load(package);
+        let a = p.entities.iter().find(|e| e.name == entity).and_then(|e| e.actions.iter().find(|a| a.name == action));
+        let agent = a.and_then(|a| a.contract.as_ref()).and_then(|c| c.agent.as_ref()).unwrap_or_else(|| panic!("{entity}.{action} has no agent block"));
+        assert_eq!(agent.decides, Some(true), "{entity}.{action} posts stock value: a decision");
+    }
+}

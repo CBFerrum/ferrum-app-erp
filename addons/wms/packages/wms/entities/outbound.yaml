@@ -42,7 +42,7 @@
        contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "What was packed is checked against the shipment; a mismatch is recorded and answered in refused. Warehouse Operator or Manager"}}
     - {name: hand_over, label: Hand Over, permission: read,
        params: [{name: carrier, label: Carrier, required: true}, {name: tracking, label: Tracking Number, required: true}, {name: label, label: Label Scanned, required: true, description: "Must read the same as the tracking number"}, {name: weighed_kg, label: Weighed (kg), type: decimal}],
-       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "The shipment is handed to its carrier once, with its tracking number. Warehouse Operator or Manager"}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object}, completion: "The shipment is handed to its carrier once, with its tracking number. Warehouse Operator or Manager"}}
   list: {columns: [reference, customer, carrier, status], sort: reference desc}
 
 - name: ReturnLine
@@ -78,7 +78,7 @@
   actions:
     - {name: receive, label: Receive, permission: read,
        params: [],
-       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "The returned goods are received into the return's holding place. Warehouse Operator or Manager"}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object}, completion: "The returned goods are received into the return's holding place. Warehouse Operator or Manager"}}
     - {name: dispose, label: Decide, permission: read,
        params: [{name: line, label: Line, type: data, required: true, description: "The return line's id"}, {name: decision, label: Decision, required: true}, {name: reason, label: Reason}],
        contract: {agent: {money: false, destructive: true, decides: false}, effect: transactional_action, returns: {type: object}, completion: "What happens to a returned line is decided and done once. Warehouse Manager"}}

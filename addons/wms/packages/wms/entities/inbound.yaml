@@ -43,7 +43,7 @@
        contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object, properties: {noted: {type: boolean}}}, completion: "Goods that match no line are noted on the shipment for a manager. Warehouse Operator or Manager"}}
     - {name: close_receipt, label: Close Receiving, permission: read,
        params: [],
-       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "Receiving is closed: what came is received into stock and the differences are listed. Warehouse Manager"}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object}, completion: "Receiving is closed: what came is received into stock and the differences are listed. Warehouse Manager"}}
     - {name: settle, label: Settle, permission: read,
        params: [{name: note, label: Note}],
        contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object, properties: {settled: {type: boolean}}}, completion: "The shipment's differences are settled with a note. Warehouse Manager"}}

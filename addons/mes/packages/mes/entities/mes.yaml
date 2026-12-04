@@ -103,5 +103,5 @@
                 {name: qty, label: Quantity, type: decimal, description: "Consume"},
                 {name: good, label: Good, type: decimal}, {name: scrap, label: Scrap, type: decimal}, {name: rework, label: Rework, type: decimal},
                 {name: note, label: Note, type: text, description: "Complete"}],
-       contract: {agent: {money: false, destructive: false, decides: false}, effect: transactional_action, returns: {type: object}, completion: "What an operator did on the run lands once per event id, in order, moving the run and its stock as that step does, committed with this receipt. Production Operator or Supervisor"}}
+       contract: {agent: {money: false, destructive: false, decides: true}, effect: transactional_action, returns: {type: object}, completion: "What an operator did on the run lands once per event id, in order, moving the run and its stock as that step does, committed with this receipt. Production Operator or Supervisor"}}
   list: {columns: [number, workstation, qty, good_qty, status], sort: number desc}
