@@ -169,7 +169,8 @@ async fn scenario() {
     assert_eq!(owed(&mixed).await, n("100"), "the other line is still owed");
 
     // ── refund_held_gives_units_back_once (the invoice paid in full first, so the note's credit is the customer's) ──
-    t.post("PaymentEntry", json!({"company": c, "payment_type": "Receive", "customer": ann, "paid_amount": "100", "references": [{"invoice": mixed["id"], "allocated_amount": "100"}]}))
+    let bank = t.get("Company", c.parse().unwrap()).await["default_bank_account"].clone();
+    t.post("PaymentEntry", json!({"company": c, "payment_type": "Receive", "customer": ann, "bank_account": bank, "paid_amount": "100", "references": [{"invoice": mixed["id"], "allocated_amount": "100"}]}))
         .await;
     let note = t
         .post("SalesInvoice", json!({"company": c, "customer": ann, "is_return": true, "return_against": mixed["id"], "items": [{"item": yoga, "qty": "-1"}]}))

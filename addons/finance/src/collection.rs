@@ -742,7 +742,7 @@ async fn notices(k: &Kernel, ctx: &Ctx) -> Result<()> {
     let ahead: Vec<Uuid> = sqlx::query_scalar(
         "select c.id from e_collection c join e_company co on co.tenant_id = c.tenant_id and co.id = c.company \
          where c.tenant_id = $1 and coalesce(co.fin_charge_notice_days, 0) > 0 and c.state in ('Scheduled', 'Failed') \
-         and c.next_attempt_on > $2 and c.next_attempt_on - co.fin_charge_notice_days <= $2 and c.notified_for is distinct from c.next_attempt_on",
+         and c.next_attempt_on > $2 and c.next_attempt_on - co.fin_charge_notice_days::int <= $2 and c.notified_for is distinct from c.next_attempt_on",
     )
     .bind(ctx.tenant)
     .bind(today)

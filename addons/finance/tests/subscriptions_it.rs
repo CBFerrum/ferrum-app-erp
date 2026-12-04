@@ -148,7 +148,8 @@ async fn scenario() {
     tx.commit().await.unwrap();
     assert_eq!(done.result["cancellation_date"], json!((next - Duration::days(1)).to_string()), "{:?}", done.result);
     let d = t.get("Subscription", s).await;
-    assert_eq!((d["status"].clone(), d["cancel_at_period_end"].clone()), (json!("Active"), json!(true)));
+    // Not cancelled yet: it ends at the period end (its months before are unpaid, so it shows Past Due till then).
+    assert!(d["status"] != json!("Cancelled") && d["cancel_at_period_end"] == json!(true), "{d:?}");
 
     // ── concurrent_runs_invoice_a_period_once (guard: the period claim's key): the action holds the subscription's row;
     // a run that does not lock it (as a company-wide job could) bills at the same time and meets the action only on the

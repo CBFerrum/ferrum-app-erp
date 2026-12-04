@@ -111,7 +111,10 @@ async fn scenario() {
     let inr = find_one("Currency", json!({"code": "INR"})).await;
     let company = insert(&admin, "Company", json!({"company_name": "Books Co", "abbr": "BC", "default_currency": inr["id"]})).await;
     let cid = uid(&company).to_string();
-    let unit = uid(&find_one("Item", json!({"item_code": "UNIT"})).await).to_string();
+    let (services, nos) = (find_one("ItemGroup", json!({"group_name": "Services"})).await, find_one("Uom", json!({"uom_name": "Nos"})).await);
+    let unit =
+        json!({"item_code": "UNIT", "item_name": "UNIT", "item_group": services["id"], "stock_uom": nos["id"], "is_stock_item": false, "standard_rate": "1"});
+    let unit = uid(&insert(&admin, "Item", unit).await).to_string();
     let customer = uid(&insert(&admin, "Customer", json!({"customer_name": "Acme"})).await).to_string();
     let accounts = user("accounts@books.test", &["Accounts Manager", "Studio User"]).await;
     let make = |qty: &'static str, is_return: bool| {
